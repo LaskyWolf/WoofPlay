@@ -137,6 +137,9 @@ struct SettingsView: View {
                 settingsRow("Player", icon: "play.circle") { PlayerSettingsView() }
                 settingsRow("Downloads", icon: "arrow.down.to.line") { DownloadSettingsView() }
             }
+            Section("Sync") {
+                settingsRow("Sync", icon: "arrow.triangle.2.circlepath") { SyncSettingsView() }
+            }
             Section("Privacy") {
                 settingsRow("Privacy", icon: "hand.raised") { PrivacySettingsView() }
             }

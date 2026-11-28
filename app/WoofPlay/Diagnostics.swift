@@ -55,6 +55,7 @@ struct DiagnosticsView: View {
     @State private var isCheckingAccount = false
     @State private var copied = false
     @State private var problems: [String] = []
+    @State private var isTestingWelcome = false
 
     var body: some View {
         List {
@@ -68,6 +69,12 @@ struct DiagnosticsView: View {
                         }
                     }
                 }
+            }
+
+            Section {
+                Button("Test Welcome Screen", systemImage: "pawprint") { isTestingWelcome = true }
+            } footer: {
+                Text("Uses a made-up code and pretend sign-ins, so your code and accounts don't change. Airplane Mode shows the offline version.")
             }
 
             Section("Actions") {
@@ -133,6 +140,9 @@ struct DiagnosticsView: View {
         }
         .navigationTitle("Diagnostics")
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $isTestingWelcome) {
+            WelcomeView(isTest: true) { isTestingWelcome = false }
+        }
         .task {
             sections = await DiagnosticsSection.all(session: session, router: router)
             problems = DiagnosticsSection.recentProblems()

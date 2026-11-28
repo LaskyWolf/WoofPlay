@@ -2,35 +2,12 @@ import SwiftUI
 import SwiftyTube
 import WebKit
 
-struct SignInView: View {
+/// Google's sign-in page in a sheet, always asking which account. It closes itself before `onFinish`,
+/// which gets nil if the sign-in didn't finish.
+struct GoogleSignInSheet: View {
+    let title: String
+    let onFinish: (AuthState?) -> Void
     @EnvironmentObject private var session: Session
-    @State private var failed = false
-
-    var body: some View {
-        NavigationStack {
-            GoogleSignInWebView { auth in
-                if let auth {
-                    Task { await session.signIn(auth) }
-                } else {
-                    failed = true
-                }
-            }
-            .ignoresSafeArea(edges: .bottom)
-            .navigationTitle("Sign In")
-            .navigationBarTitleDisplayMode(.inline)
-            .alert("Sign-in didn't finish", isPresented: $failed) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("Close the app and sign in again.")
-            }
-        }
-    }
-}
-
-/// Signs in to one more account, from the Profile page.
-struct AddAccountSheet: View {
-    @EnvironmentObject private var session: Session
-    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @State private var isReady = false
 
@@ -40,19 +17,14 @@ struct AddAccountSheet: View {
                 if isReady {
                     GoogleSignInWebView { auth in
                         dismiss()
-                        if let auth {
-                            router.close()
-                            Task { await session.signIn(auth) }
-                        } else {
-                            router.actionMessage = "Sign-in didn't finish."
-                        }
+                        onFinish(auth)
                     }
                     .ignoresSafeArea(edges: .bottom)
                 } else {
                     ProgressView()
                 }
             }
-            .navigationTitle("Add Account")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -63,6 +35,23 @@ struct AddAccountSheet: View {
         .task {
             await session.clearWebSignIn()
             isReady = true
+        }
+    }
+}
+
+/// Signs in to one more account, from the Profile page.
+struct AddAccountSheet: View {
+    @EnvironmentObject private var session: Session
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        GoogleSignInSheet(title: "Add Account") { auth in
+            if let auth {
+                router.close()
+                Task { await session.signIn(auth) }
+            } else {
+                router.actionMessage = "Sign-in didn't finish."
+            }
         }
     }
 }

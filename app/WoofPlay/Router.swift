@@ -66,7 +66,7 @@ final class Router {
     var shortsRoute: ShortsRoute? {
         didSet {
             guard (shortsRoute == nil) != (oldValue == nil) else { return }
-            Orientation.shortsPageChanged(isOpen: shortsRoute != nil)
+            Orientation.uprightPageChanged(isOpen: shortsRoute != nil)
         }
     }
     var hashtagRoute: HashtagRoute?

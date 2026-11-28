@@ -38,7 +38,7 @@ enum Layout {
     static let rowInsets = EdgeInsets(top: rowPadding * 2, leading: screenPadding, bottom: rowPadding * 2, trailing: screenPadding)
 }
 
-/// The app turns with the phone. Full screen holds landscape until the phone is upright again.
+/// The app turns with the phone. Full screen holds landscape until it's closed.
 enum Orientation {
     private(set) static var mask = UIInterfaceOrientationMask.allButUpsideDown
 
@@ -48,25 +48,24 @@ enum Orientation {
     private static let tiltThreshold = 0.7
     /// Pressing the button only needs to know which way the phone leans, so a little is enough.
     private static let leanThreshold = 0.1
-    /// Leaving full screen needs the phone nearly upright, for this many checks in a row.
-    private static let uprightThreshold = 0.85
-    private static let uprightChecks = 3
 
     static func videoPageChanged(isOpen: Bool) {
         if !isOpen { motion.stopAccelerometerUpdates() }
         apply(.allButUpsideDown, request: nil)
     }
 
-    /// While it's open, `apply` ignores what the video page and the sensor ask for.
-    private static var isShortsPageOpen = false
+    /// While one is open, `apply` ignores what the video page and the sensor ask for.
+    private static var isUprightPageOpen = false
 
-    /// Shorts are upright videos, so their page never turns, and turns back a phone already on its side.
-    static func shortsPageChanged(isOpen: Bool) {
-        isShortsPageOpen = isOpen
+    /// Shorts are upright videos and the welcome is laid out upright, so these pages never turn,
+    /// and turn back a phone already on its side.
+    static func uprightPageChanged(isOpen: Bool) {
+        isUprightPageOpen = isOpen
         apply(.allButUpsideDown, request: nil)
     }
 
-    /// Holds the requested orientation, so the sensor can't undo the button straight away.
+    /// Full screen stays until it's closed, however the phone is held. Closing it always turns the screen upright,
+    /// and holds it there so a phone still on its side doesn't open full screen again.
     static func setFullscreen(_ isFullscreen: Bool) {
         if isFullscreen {
             followTilt()
@@ -78,39 +77,25 @@ enum Orientation {
     }
 
     /// Rotation lock stops iOS from turning the screen, so full screen reads the tilt itself:
-    /// first to pick the side, then every half second to follow the phone, or leave once it's held upright.
+    /// first to pick the side, then every half second to follow the phone from one side to the other.
     private static func followTilt() {
         guard motion.isAccelerometerAvailable else {
             apply(.landscape, request: .landscapeRight)
             return
         }
         var side: UIInterfaceOrientationMask?
-        var upright = 0
         motion.accelerometerUpdateInterval = tiltCheck
         motion.startAccelerometerUpdates(to: .main) { data, _ in
             guard let gravity = data?.acceleration else { return }
-            let tilt = Self.side(x: gravity.x, y: gravity.y)
-            if side == nil {
-                side = Self.firstSide(x: gravity.x)
-                apply(.landscape, request: side)
-            } else if tilt == .portrait {
-                upright += 1
-                guard upright >= uprightChecks else { return }
-                motion.stopAccelerometerUpdates()
-                apply(.allButUpsideDown, request: .portrait)
-            } else {
-                upright = 0
-                if let tilt, tilt != side {
-                    side = tilt
-                    apply(.landscape, request: tilt)
-                }
-            }
+            let turned = side == nil ? Self.firstSide(x: gravity.x) : Self.side(x: gravity.x)
+            guard let newSide = turned, newSide != side else { return }
+            side = newSide
+            apply(.landscape, request: newSide)
         }
     }
 
-    /// Gravity in the phone's own axes: y is -1 when upright, x is +1 when its right edge points down.
-    static func side(x: Double, y: Double) -> UIInterfaceOrientationMask? {
-        if y < -uprightThreshold { return .portrait }
+    /// Gravity along the phone's width: +1 when its right edge points down. Upright or flat is neither side.
+    static func side(x: Double) -> UIInterfaceOrientationMask? {
         // The right edge down puts the top of the screen on the left, which the interface calls landscapeLeft.
         if x > tiltThreshold { return .landscapeLeft }
         if x < -tiltThreshold { return .landscapeRight }
@@ -127,12 +112,10 @@ enum Orientation {
         assert(firstSide(x: 0.3) == .landscapeLeft)
         assert(firstSide(x: -0.3) == .landscapeRight)
         assert(firstSide(x: 0.02) == .landscapeRight)
-        assert(side(x: 0, y: -1) == .portrait)
-        assert(side(x: 0.95, y: -0.1) == .landscapeLeft)
-        assert(side(x: -0.95, y: 0.1) == .landscapeRight)
-        assert(side(x: 0.1, y: -0.2) == nil)
-        // Half raised isn't upright yet.
-        assert(side(x: 0.3, y: -0.75) == nil)
+        assert(side(x: 0.95) == .landscapeLeft)
+        assert(side(x: -0.95) == .landscapeRight)
+        // Held upright keeps the side it's on.
+        assert(side(x: 0) == nil)
     }
 
     /// After leaving full screen, rotation comes back once the phone is held upright.
@@ -143,8 +126,8 @@ enum Orientation {
     }
 
     private static func apply(_ newMask: UIInterfaceOrientationMask, request: UIInterfaceOrientationMask?) {
-        let request: UIInterfaceOrientationMask? = isShortsPageOpen ? .portrait : request
-        mask = isShortsPageOpen ? .portrait : newMask
+        let request: UIInterfaceOrientationMask? = isUprightPageOpen ? .portrait : request
+        mask = isUprightPageOpen ? .portrait : newMask
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         var controller = scene?.keyWindow?.rootViewController
         while let current = controller {

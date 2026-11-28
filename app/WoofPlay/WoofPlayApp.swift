@@ -11,17 +11,20 @@ struct WoofPlayApp: App {
     @StateObject private var session = Session()
     @State private var router = Router()
     @StateObject private var settings = AppSettings()
+    /// Keeps the welcome open after the Google sign-in, for adding Twitch and opening the app.
+    @State private var isWelcoming = false
 
     var body: some Scene {
         WindowGroup {
             AppearanceRoot {
-                if session.isSignedIn {
+                if session.isSignedIn, !isWelcoming {
                     // A new identity resets every tab's feeds when the account changes.
                     RootTabs().id(session.generation)
                 } else if session.isRestoring {
                     Color(.systemBackground).ignoresSafeArea()
                 } else {
-                    SignInView()
+                    WelcomeView { isWelcoming = false }
+                        .onAppear { isWelcoming = true }
                 }
             }
             .environmentObject(session)
@@ -65,6 +68,7 @@ struct WoofPlayApp: App {
                 IRCLine.selfCheck()
                 UMP.selfCheck()
                 ChannelBell.selfCheck()
+                SyncAccount.selfCheck()
                 #endif
             }
             .alert("Session Expired", isPresented: $session.isExpired) {
@@ -230,6 +234,7 @@ struct RootTabs: View {
             .routerPresentations(router, isActive: !router.isExpanded)
             .task { await Subscriptions.shared.load() }
             .task { await AppUpdate.shared.check() }
+            .task { await SyncAccount.shared.keepAlive() }
             // Waits here because a link can arrive while the app is still restoring the sign-in.
             .task(id: router.pendingLink) {
                 guard let link = router.pendingLink else { return }

@@ -39,6 +39,7 @@
 - Torrents: share a magnet link to WoofPlay and its video and audio files land in Downloads
 - Offline mode: without a connection, Home shows your downloads and Signal Catch, a minigame where the pup catches Wi-Fi bars, while a sleeping pup takes the title
 - Several Google accounts and a Twitch account
+- A welcome screen where the pup brings your sync code on its name tag
 - Watch Together, and playback on a TV
 - Accent colours that also change the app icon
 
@@ -53,7 +54,10 @@ Removing Twitch's ads breaks Twitch's Terms of Service.
 
 ## Privacy
 
-- The app has no analytics and no server of its own. It talks to YouTube and Twitch directly.
+- The app has no analytics. It talks to YouTube and Twitch directly, without a server in between.
+- Making a sync code creates an account on Woof Cloud, the Woof apps' server. It stores a fingerprint of the code (SHA-256) and when the account was made and last used. Settings don't sync yet.
+- WoofPlay keeps your code in the iPhone's Keychain and sends it only to Woof Cloud: when you enter it, and then about once a week. Woof Cloud deletes an account that no app has used for 6 months. You can skip making a code.
+- Google and Twitch sign-ins never sync.
 - SponsorBlock and Return YouTube Dislike receive the ID of each video you watch. Turn them off in Settings to stop that.
 - DeArrow is off by default. When on, its title list receives part of a code shared by many videos, and its thumbnail server receives the ID of each video with a new thumbnail, also in Incognito.
 - Watch Together sends your room code, the video and its playback position to a Metrolist server. The server can be changed in Settings > Integrations.
@@ -72,7 +76,7 @@ You need iOS 26 or later.
 2. Open the **Actions** tab and run the **Native app** workflow.
 3. Download the `WoofPlay-native` artifact from the finished run. It contains an unsigned `WoofPlay.ipa` and expires after one day.
 4. Sideload it with a tool that re-signs apps with your Apple ID, such as AltStore, SideStore or Sideloadly.
-5. Open WoofPlay and sign in.
+5. Open WoofPlay, save your sync code or skip it, and sign in.
 
 ### Build on a Mac
 
@@ -98,6 +102,7 @@ cd app && xcodegen generate && open WoofPlay.xcodeproj
 - [Trop](https://github.com/686udjie/Trop) and [Woof Music](https://github.com/LaskyWolf/WoofMusic): design and code this app is based on
 - [mpv](https://mpv.io) and [MPVKit](https://github.com/streamyfin/MPVKit): video playback
 - [libtorrent](https://libtorrent.org) and [Boost](https://www.boost.org): torrent downloads
+- [Bricolage Grotesque](https://github.com/ateliertriay/bricolage): the welcome screen's font, under the [SIL Open Font License](app/WoofPlay/Welcome/Bricolage-OFL.txt)
 - [SponsorBlock](https://sponsor.ajay.app), [DeArrow](https://dearrow.ajay.app) and [Return YouTube Dislike](https://returnyoutubedislike.com): community data
 
 ## License

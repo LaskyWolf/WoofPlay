@@ -33,7 +33,7 @@ struct SignalCatchCard: View {
             // After the clip, so the confetti can fly out of the card.
             .overlay { confetti(time: time) }
         }
-        // The pup's greys are drawn for a dark card, as on the Woof apps' offline badge in dark mode.
+        // The clouds and the ground are drawn for a dark card.
         .environment(\.colorScheme, .dark)
         .padding(.horizontal, Layout.screenPadding)
         .padding(.bottom, Layout.sectionGap)
@@ -200,11 +200,28 @@ final class SignalCatchGame {
     private static let loseTime = 2.2
     /// How much bigger than the mockup's 280 pt field the drawings are.
     private static let artScale = 1.45
-    /// The title pup is 64 × 40; the game pup is bigger.
-    private static let pupScale = 1.15 * artScale
+    /// How wide the pup catches, and how high above the ground.
+    private static let pupWidth = 73.6 * artScale
+    private static let catchHeight = 46 * artScale - 8
+    /// Fits the pup, 114 units wide, to what it catches.
+    private static let pupScale = pupWidth / 114
+    /// The pup grows to this when it loses.
+    private static let losingScale = pupScale * 1.5
+    /// Where the pup meets the ground, in its own units: under its middle, standing and asleep.
+    private static let standing = CGPoint(x: 60, y: 71)
+    private static let sleeping = CGPoint(x: 63, y: 74)
+    /// How far the middle of the standing pup's head is in front of that point, and above it.
+    private static let headAhead = 28 * pupScale
+    private static let headAbove = 49 * pupScale
+    private static let groundHeight = 6.0
+    /// How fast its legs swing.
+    private static let trotSpeed = 14.0
+    /// How long a cloud leaves it dizzy.
+    private static let stunTime = 0.7
+    /// How long it takes to reach the middle when it loses, before it cries.
+    private static let settleTime = 0.5
     /// The mockup's field height; things fall at the same pace on any field.
     private static let baseHeight = 280.0
-    private static let pupWidth = 64 * pupScale
     /// Seconds into the win, when each lick starts, and how long it lasts.
     private static let licks = [0.6, 1.3]
     private static let lickTime = 0.55
@@ -229,7 +246,13 @@ final class SignalCatchGame {
     /// The meter's right end, in the card's coordinates: where the confetti pops out.
     var confettiOrigin = CGPoint.zero
 
+    private var ground: Double { height - Self.groundHeight }
+
     private var pupX = 0.0, targetX = 0.0
+    /// 1 to the right, the way it's drawn, or -1 to the left. It keeps looking the way it last ran.
+    private var facing = 1.0
+    /// From 0 when it stands still to 1 when it runs.
+    private var run = 0.0
     private var items: [Item] = [], pops: [Pop] = [], confetti: [Piece] = [], smears: [Smear?] = []
     private var streak = 0, ending = 0.0, stun = 0.0, spawnIn = 0.0
     private var reached = false
@@ -263,20 +286,25 @@ final class SignalCatchGame {
     private func update(_ dt: Double) {
         pupX += (targetX - pupX) * min(1, dt * (stun > 0 ? 4 : 14))
         meter += (min(1, Double(score) / Double(Self.goal)) - meter) * min(1, dt * 10)
+        stun = max(0, stun - dt)
+        let isChasing = state == .play && abs(targetX - pupX) > 2
+        if isChasing { facing = targetX > pupX ? 1 : -1 }
+        let isSettling = state == .lose && ending < Self.settleTime
+        let newRun = isChasing || isSettling ? 1.0 : 0.0
+        run += (newRun - run) * min(1, dt * 14)
         switch state {
         case .play:
             timeLeft -= dt
-            stun = max(0, stun - dt)
             spawnIn -= dt
             if spawnIn <= 0 { spawn() }
-            let catchY = height - 6 - 40 * Self.pupScale + 8
+            let catchY = ground - Self.catchHeight
             for index in items.indices {
                 items[index].y += items[index].speed * dt
                 let item = items[index]
                 guard !item.isDone, item.y > catchY, item.y < height - 10, abs(item.x - pupX) < Self.pupWidth / 2 + 6 else { continue }
                 items[index].isDone = true
                 if item.isCloud {
-                    stun = 0.7; timeLeft -= 2; streak = 0
+                    stun = Self.stunTime; timeLeft -= 2; streak = 0
                     pops.append(Pop(x: item.x, y: catchY, life: 1, text: "−2s", isBad: true))
                 } else {
                     let points = item.bars * multiplier
@@ -318,6 +346,8 @@ final class SignalCatchGame {
         state = score >= Self.goal ? .win : .lose
         ending = 0
         items = []
+        // It trots to the middle when it loses.
+        if state == .lose { facing = pupX > width / 2 ? -1 : 1 }
         if score > best {
             best = score
             UserDefaults.standard.set(best, forKey: Self.bestKey)
@@ -355,47 +385,12 @@ final class SignalCatchGame {
 
     // MARK: Drawing
 
-    private static let ink = Color(hex: 0x1c1c1e)
-    private static let fur = Color(hex: 0xf2f2f7)
-    private static let coat = Color(hex: 0xe5e5ea)
-    private static let shade = Color(hex: 0xd1d1d6)
     private static let grey = Color(hex: 0x98989f)
     /// nil is the accent.
     private static let confettiColors: [Color?] = [nil, Color(hex: 0xffd60a), Color(hex: 0x30d158), Color(hex: 0xff9f0a), Color(hex: 0xf2f2f7), Color(hex: 0xbf5af2)]
 
-    // The title pup's own shapes (SleepingPup in Offline.swift), so both pups are the same dog.
-    private static let back: Path = {
-        var path = Path()
-        path.move(to: CGPoint(x: 16, y: 36))
-        path.addCurve(to: CGPoint(x: 40, y: 14), control1: CGPoint(x: 16, y: 22), control2: CGPoint(x: 27, y: 14))
-        path.addCurve(to: CGPoint(x: 60, y: 31), control1: CGPoint(x: 52, y: 14), control2: CGPoint(x: 60, y: 22))
-        path.addCurve(to: CGPoint(x: 55, y: 36), control1: CGPoint(x: 60, y: 34), control2: CGPoint(x: 58, y: 36))
-        path.closeSubpath()
-        return path
-    }()
-    private static let tail: Path = {
-        var path = Path()
-        path.move(to: CGPoint(x: 59, y: 29))
-        path.addCurve(to: CGPoint(x: 53, y: 36), control1: CGPoint(x: 62, y: 33), control2: CGPoint(x: 59, y: 37))
-        return path
-    }()
-    private static let ear: Path = {
-        var path = Path()
-        path.move(to: CGPoint(x: 22, y: 15))
-        path.addCurve(to: CGPoint(x: 31, y: 27), control1: CGPoint(x: 30, y: 12), control2: CGPoint(x: 34, y: 19))
-        path.addCurve(to: CGPoint(x: 24, y: 27), control1: CGPoint(x: 29.5, y: 30.5), control2: CGPoint(x: 25, y: 30.5))
-        path.closeSubpath()
-        return path
-    }()
-    private static let sleepEye: Path = {
-        var path = Path()
-        path.move(to: CGPoint(x: 14, y: 23.5))
-        path.addQuadCurve(to: CGPoint(x: 18.6, y: 23.5), control: CGPoint(x: 16.3, y: 25.5))
-        return path
-    }()
-
     func draw(in context: GraphicsContext, time: Double, accent: Color) {
-        context.fill(Path(CGRect(x: 0, y: height - 6, width: width, height: 6)), with: .color(Color(hex: 0x2c2c2e)))
+        context.fill(Path(CGRect(x: 0, y: ground, width: width, height: Self.groundHeight)), with: .color(Color(hex: 0x2c2c2e)))
         for item in items {
             if item.isCloud {
                 drawCloud(in: context, x: item.x, y: item.y)
@@ -404,10 +399,13 @@ final class SignalCatchGame {
             }
         }
         switch state {
-        case .win: drawWin(in: context, time: time, accent: accent)
-        case .lose: drawLose(in: context, time: time, accent: accent)
-        case .play: drawPup(in: context, x: pupX, ground: height - 6, time: time, mood: .awake, accent: accent)
-        case .idle: drawPup(in: context, x: pupX, ground: height - 6, time: time, mood: .sleep, accent: accent)
+        case .win: drawWin(in: context, time: time)
+        case .lose: drawLose(in: context, time: time)
+        case .play: drawPlaying(in: context, time: time)
+        case .idle:
+            // Breathes in time with the title's pup.
+            let breath = 1.03 - 0.03 * cos(time * .pi * 2 / SleepingPup.zCycle)
+            pupBrush(in: context, at: pupX, on: Self.sleeping, stretch: breath).drawAsleep()
         }
         for pop in pops {
             var popContext = context
@@ -459,112 +457,78 @@ final class SignalCatchGame {
         context.stroke(line(-8, 9, 8, -7), with: .color(Self.grey), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
     }
 
-    private enum Mood { case sleep, awake, sad }
-
-    /// The title pup, side on, snout to the left. sleep: the title's pose; awake: head up, eye open, trotting;
-    /// sad: head down on the paws, brow up. x is its middle, ground its feet.
-    private func drawPup(in base: GraphicsContext, x: Double, ground: Double, time: Double, mood: Mood, scale: Double = SignalCatchGame.pupScale, accent: Color) {
-        let isMoving = mood == .awake && abs(targetX - pupX) > 2
-        let facing: Double = mood == .awake && targetX > pupX + 1 ? -1 : 1   // flipped when running right
-        let trot = isMoving ? abs(sin(time * 14)) * 2.5 : 0
-        let breath = mood == .sleep ? sin(time * .pi * 2 / SleepingPup.zCycle) * 0.03 : 0
-        // A sob: three quick hiccups, then a pause.
-        let sobPhase = time.truncatingRemainder(dividingBy: 1.6) / 1.6
-        let sob = mood == .sad && sobPhase < 0.45 ? abs(sin(sobPhase / 0.45 * .pi * 3)) * 0.06 : 0
+    /// Draws in the pup's own units, with `foot` on the ground at `x`. `stretch` makes it taller from the ground up.
+    private func pupBrush(
+        in base: GraphicsContext, at x: Double, on foot: CGPoint = SignalCatchGame.standing,
+        scale: Double = SignalCatchGame.pupScale, stretch: Double = 1
+    ) -> PupBrush {
         var context = base
-        context.translateBy(x: x, y: ground - trot)
-        context.scaleBy(x: scale * facing, y: scale)
-        context.translateBy(x: -32, y: -38)
+        context.translateBy(x: x, y: ground)
+        context.scaleBy(x: scale * facing, y: scale * stretch)
+        context.translateBy(x: -foot.x, y: -foot.y)
+        return PupBrush(context: context)
+    }
 
-        // Body, hind leg and tail, breathing or sobbing from the ground up
-        var body = context
-        body.translateBy(x: 0, y: 36)
-        body.scaleBy(x: 1, y: 1 + breath + sob)
-        body.translateBy(x: 0, y: -36)
-        body.fill(Self.back, with: .color(Self.coat))
-        body.fill(circle(49, 30, 6.5), with: .color(Self.shade))
-        var tail = body
-        tail.translateBy(x: 56, y: 31)
-        tail.rotate(by: .radians(mood == .awake ? sin(time * 18) * 0.5 : mood == .sad ? 0.5 : 0))
-        tail.translateBy(x: -56, y: -31)
-        tail.stroke(Self.tail, with: .color(Self.coat), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+    /// Its tail wags, and while it runs its legs swing and its ears flap behind it. A cloud folds its ears and crosses its eye.
+    private func awake(at time: Double) -> PupStance {
+        let step = time * Self.trotSpeed
+        let flap = run * (8 * cos(step * 2) - 12)
+        var stance = PupStance()
+        stance.tail = PupStance.wag(at: time, isFast: true)
+        stance.legSwing = 22 * run * cos(step)
+        // Dizziness comes and goes quickly.
+        let dizzy = min(1, (Self.stunTime - stun) / 0.1, stun / 0.15)
+        stance.head.nearEar = lerp(flap, -50, dizzy)
+        stance.head.farEar = lerp(flap, -40, dizzy)
+        if stun > 0 { stance.head.eye = .dizzy }
+        return stance
+    }
 
-        // Paws, stepping while it runs
-        if mood == .awake {
-            let stride = isMoving ? sin(time * 14) * 3 : 0
-            context.fill(ellipse(20 + stride, 37, 4.5, 2.6), with: .color(Self.shade))
-            context.fill(ellipse(44 - stride, 37, 4.5, 2.6), with: .color(Self.shade))
-        }
-
-        // Head: lifted when awake, resting on the paws otherwise
-        var head = context
-        head.translateBy(x: 0, y: mood == .awake ? -7 : mood == .sad ? 1 + sob * 20 : 0)
-        head.fill(circle(21, 25, 10), with: .color(Self.fur))
-        head.fill(ellipse(11, 29.5, 7.5, 5), with: .color(Self.fur))
-        head.fill(circle(4.6, 28, 2.1), with: .color(Self.ink))
-        let eyeStyle = StrokeStyle(lineWidth: 1.7, lineCap: .round)
-        switch mood {
-        case .awake where stun > 0:
-            var cross = line(14, 21, 18, 25)
-            cross.addPath(line(18, 21, 14, 25))
-            head.stroke(cross, with: .color(Self.ink), style: eyeStyle)
-        case .awake:
-            head.fill(circle(16.3, 23, 2), with: .color(Self.ink))
-            head.fill(circle(16.9, 22.4, 0.7), with: .color(.white))
-        case .sad:
-            // Eye squeezed shut, brow tipped up in the middle
-            var eye = Path()
-            eye.move(to: CGPoint(x: 14, y: 24.5))
-            eye.addQuadCurve(to: CGPoint(x: 18.6, y: 24.5), control: CGPoint(x: 16.3, y: 22.5))
-            head.stroke(eye, with: .color(Self.ink), style: eyeStyle)
-            head.stroke(line(13.5, 19, 18.5, 20.5), with: .color(Self.ink), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-        case .sleep:
-            head.stroke(Self.sleepEye, with: .color(Self.ink), style: eyeStyle)
-        }
-        // The accent ear: bounces while running, droops when sad
-        var ear = head
-        ear.translateBy(x: 23, y: 16)
-        ear.rotate(by: .radians(mood == .awake ? sin(time * 14) * (isMoving ? 0.18 : 0.05) - 0.1 : mood == .sad ? 0.35 : 0))
-        ear.translateBy(x: -23, y: -16)
-        ear.fill(Self.ear, with: .color(accent))
-
-        // Front paw under the chin, as in the title
-        if mood != .awake { context.fill(ellipse(17, 36, 7, 2.6), with: .color(Self.shade)) }
-        // Dizzy stars after a cloud
-        if mood == .awake, stun > 0 {
-            for index in 0..<3 {
-                let angle = time * 6 + Double(index) * 2.1
-                context.draw(
-                    Text("✦").font(.system(size: 9, weight: .bold)).foregroundStyle(Self.grey),
-                    at: CGPoint(x: 21 + cos(angle) * 11, y: 8 + sin(angle) * 3)
-                )
-            }
+    /// Catching: it bounces as it trots, and stars circle over its head while it's dizzy.
+    private func drawPlaying(in context: GraphicsContext, time: Double) {
+        let bounce = 3 * run * pow(sin(time * Self.trotSpeed), 2)
+        let brush = pupBrush(in: context, at: pupX).moved(x: 0, y: -bounce)
+        brush.draw(awake(at: time))
+        guard stun > 0 else { return }
+        for index in 0..<3 {
+            let angle = time * 6 + Double(index) * 2.1
+            brush.context.draw(
+                Text("✦").font(.system(size: 16, weight: .bold)).foregroundStyle(Self.grey),
+                at: CGPoint(x: 88 + cos(angle) * 18, y: 1 + sin(angle) * 4)
+            )
         }
     }
 
-    /// Lost: the pup lies down in the middle and sobs, tears dripping into a growing puddle.
-    private func drawLose(in context: GraphicsContext, time: Double, accent: Color) {
-        let scale = 1.7 * Self.artScale, x = width / 2, ground = height - 6
-        let settle = ease(ending / 0.5)
-        let pupAt = lerp(pupX, x, settle)
-        let puddle = min(1, ending / 2)
-        context.fill(
-            ellipse(pupAt - 30 * scale, ground, (8 + 26 * puddle) * Self.artScale, (3 + 2 * puddle) * Self.artScale),
-            with: .color(Color(red: 120 / 255, green: 170 / 255, blue: 1, opacity: 0.18 * puddle))
+    /// Lost: the pup trots to the middle, then droops and sobs, its tears dripping into a growing puddle.
+    private func drawLose(in context: GraphicsContext, time: Double) {
+        let settle = ease(ending / Self.settleTime)
+        let sadness = ease((ending - Self.settleTime) / 0.3)
+        // A sob: three quick hiccups, then a pause.
+        let sobPhase = time.truncatingRemainder(dividingBy: 1.6) / 1.6
+        let sob = sobPhase < 0.45 ? abs(sin(sobPhase / 0.45 * .pi * 3)) * sadness : 0
+        let brush = pupBrush(
+            in: context, at: lerp(pupX, width / 2, settle),
+            scale: lerp(Self.pupScale, Self.losingScale, settle), stretch: 1 + 0.03 * sob
         )
-        drawPup(in: context, x: pupAt, ground: ground, time: time, mood: settle < 1 ? .awake : .sad, scale: lerp(Self.pupScale, scale, settle), accent: accent)
-        guard settle >= 1 else { return }
-        // Tears, falling from the eye at their own pace
-        let eyeX = pupAt + (16.3 - 32) * scale, eyeY = ground + (24 - 38) * scale
+        let puddle = min(1, ending / 2)
+        let water = Color(red: 120 / 255, green: 170 / 255, blue: 1, opacity: 0.18 * puddle)
+        brush.oval(112, Self.standing.y, 8 + 26 * puddle, 3 + 2 * puddle, water)
+
+        var stance = awake(at: time)
+        stance.sadden(by: sadness)
+        stance.headDrop += 2 * sob
+        if sadness > 0 { stance.head.eye = .shut }
+        brush.draw(stance)
+        guard sadness >= 1 else { return }
+        // Tears, falling from the eye at their own pace, over the snout and into the puddle
         for index in 0..<3 {
             let t = (time + Double(index) * 0.45).truncatingRemainder(dividingBy: 1.35) / 1.35
-            let a = Self.artScale
-            let tearX = eyeX - (4 + t * 10) * a, tearY = eyeY + t * t * 40 * a
+            let x = 99 + t * 14, y = 30 + t * t * 40
             var tear = Path()
-            tear.move(to: CGPoint(x: tearX, y: tearY - 6 * a))
-            tear.addQuadCurve(to: CGPoint(x: tearX, y: tearY + 3 * a), control: CGPoint(x: tearX + 4 * a, y: tearY))
-            tear.addQuadCurve(to: CGPoint(x: tearX, y: tearY - 6 * a), control: CGPoint(x: tearX - 4 * a, y: tearY))
-            var tearContext = context
+            tear.move(to: CGPoint(x: x, y: y - 6))
+            tear.addQuadCurve(to: CGPoint(x: x, y: y + 3), control: CGPoint(x: x + 4, y: y))
+            tear.addQuadCurve(to: CGPoint(x: x, y: y - 6), control: CGPoint(x: x - 4, y: y))
+            var tearContext = brush.context
             tearContext.opacity = 1 - t * 0.6
             tearContext.fill(tear, with: .color(Color(hex: 0x8fc1ff)))
         }
@@ -572,24 +536,28 @@ final class SignalCatchGame {
 
     /// Won: the pup rushes up to the screen, its face filling the card, panting with its tongue out of a closed :3 mouth.
     /// Each lick flips the tongue up to the nose and back, leaving a shiny streak on the glass.
-    private func drawWin(in context: GraphicsContext, time: Double, accent: Color) {
+    private func drawWin(in context: GraphicsContext, time: Double) {
         let t = ending
-        let fullRadius = min(width * 0.5, height * 0.5 * 1.25)
-        let homeY = height * 0.66
-        var centre = CGPoint(x: width / 2, y: homeY), r = fullRadius
-        if t < 0.45 {                                   // rushes up from where the pup stood
-            let k = ease(t / 0.45)
-            centre = CGPoint(x: lerp(pupX, width / 2, k), y: lerp(height - 24, homeY, k))
-            r = lerp(20, fullRadius, k)
-        } else if t > 2.25 {                            // backs away, small again
-            let k = ease((t - 2.25) / (Self.winTime - 2.25))
-            centre.y = lerp(homeY, height - 24, k)
-            r = lerp(fullRadius, 20, k)
-        }
-        if t >= Self.winTime {
-            drawPup(in: context, x: width / 2, ground: height - 6, time: time, mood: .awake, accent: accent)
+        guard t < Self.winTime else {
+            var stance = awake(at: time)
+            stance.head.mouth = 1
+            pupBrush(in: context, at: width / 2).draw(stance)
             drawSmears(in: context, time: time)
             return
+        }
+        // Fills the card, with room for the ears.
+        let fullScale = min(width / 45, height / 41)
+        let homeX = width / 2, homeY = height * 0.64
+        let headX = Self.headAhead * facing, headY = ground - Self.headAbove
+        var centre = CGPoint(x: homeX, y: homeY), scale = fullScale
+        if t < 0.45 {                                   // rushes up from the pup's own head
+            let k = ease(t / 0.45)
+            centre = CGPoint(x: lerp(pupX + headX, homeX, k), y: lerp(headY, homeY, k))
+            scale = lerp(Self.pupScale, fullScale, k)
+        } else if t > 2.25 {                            // backs away, small again
+            let k = ease((t - 2.25) / (Self.winTime - 2.25))
+            centre = CGPoint(x: lerp(homeX, homeX + headX, k), y: lerp(homeY, headY, k))
+            scale = lerp(fullScale, Self.pupScale, k)
         }
 
         // flip: 0 hanging, 1 flipped up with the tip at the nose
@@ -604,7 +572,7 @@ final class SignalCatchGame {
             tilt += (index.isMultiple(of: 2) ? 1 : -1) * Self.tilt * lean
         }
         // The tongue tip, turned with the head
-        let reach = r * 0.27 + r * lerp(0.24, -0.08, flip)
+        let reach = (11 + lerp(Self.mouthY + Self.tongueDrop, Self.tuckY, flip)) * scale
         let tip = CGPoint(x: centre.x - sin(tilt) * reach, y: centre.y + cos(tilt) * reach)
         if lick >= 0, flip > 0.2 {
             while smears.count <= lick { smears.append(nil) }
@@ -614,103 +582,67 @@ final class SignalCatchGame {
         }
 
         var face = context
+        let push = scale * (1 + flip * 0.05)            // each lick pushes the face into the glass a little
         face.translateBy(x: centre.x, y: centre.y)
         face.rotate(by: .radians(tilt))
-        face.scaleBy(x: 1 + flip * 0.05, y: 1 + flip * 0.05)   // each lick pushes the face into the glass a little
-        for side in [-1.0, 1.0] {
-            // Starts and ends inside the head, so the ear grows out of it.
-            var ear = Path()
-            ear.move(to: CGPoint(x: side * r * 0.3, y: -r * 0.7))
-            ear.addCurve(to: CGPoint(x: side * r * 1.08, y: -r * 0.05), control1: CGPoint(x: side * r * 0.75, y: -r), control2: CGPoint(x: side * r * 1.12, y: -r * 0.62))
-            ear.addCurve(to: CGPoint(x: side * r * 0.78, y: r * 0.48), control1: CGPoint(x: side * r * 1.06, y: r * 0.38), control2: CGPoint(x: side * r * 0.92, y: r * 0.58))
-            ear.addCurve(to: CGPoint(x: side * r * 0.6, y: -r * 0.2), control1: CGPoint(x: side * r * 0.66, y: r * 0.4), control2: CGPoint(x: side * r * 0.62, y: r * 0.1))
-            ear.closeSubpath()
-            face.fill(ear, with: .color(accent))
-        }
-        face.fill(circle(0, 0, r * 0.86), with: .color(Self.fur))
-        face.fill(ellipse(0, r * 0.28, r * 0.44, r * 0.3), with: .color(.white))
-        for side in [-1.0, 1.0] {
-            // Eyebrow spots in the accent
-            var brow = face
-            brow.translateBy(x: side * r * 0.27, y: -r * 0.36)
-            brow.rotate(by: .radians(side * -0.35))
-            brow.opacity = 0.55
-            brow.fill(ellipse(0, 0, r * 0.07, r * 0.045), with: .color(accent))
-            // Whisker dots on the snout
-            for (x, y) in [(0.25, 0.17), (0.32, 0.21), (0.26, 0.25)] {
-                face.fill(circle(side * r * x, r * y, r * 0.018), with: .color(Color(hex: 0x3c3c43, opacity: 0.35)))
-            }
-            // Eyes: squeezed shut mid-lick
-            if flip > 0.1 {
-                var eye = Path()
-                eye.move(to: CGPoint(x: side * r * 0.44, y: -r * 0.12))
-                eye.addQuadCurve(to: CGPoint(x: side * r * 0.22, y: -r * 0.12), control: CGPoint(x: side * r * 0.33, y: -r * 0.24))
-                face.stroke(eye, with: .color(Self.ink), style: StrokeStyle(lineWidth: r * 0.045, lineCap: .round))
-            } else {
-                face.fill(circle(side * r * 0.33, -r * 0.14, r * 0.08), with: .color(Self.ink))
-                face.fill(circle(side * r * 0.31, -r * 0.17, r * 0.025), with: .color(.white))
-            }
+        face.scaleBy(x: push, y: push)
+        face.translateBy(x: 0, y: 11)
+        let brush = PupBrush(context: face)
+        // Each lick squeezes its eyes shut and leans its ears out.
+        brush.drawFrontHead(eye: flip > 0.1 ? .smiling : .open, earTurn: 6 * flip)
+        for x in [-11.4, 11.4] {
             // Full red cheeks with /// on them
-            let cheek = CGPoint(x: side * r * 0.54, y: r * 0.12)
-            face.fill(ellipse(cheek.x, cheek.y, r * 0.13, r * 0.085), with: .color(Color(hex: 0xff5470, opacity: 0.55)))
+            let y = -8.6
+            brush.oval(x, y, 2.3, 1.5, Color(hex: 0xff7f8f))
             var hatch = Path()
-            for dx in [-0.055, 0, 0.055] {
-                hatch.addPath(line(cheek.x + r * (dx - 0.02), cheek.y + r * 0.04, cheek.x + r * (dx + 0.02), cheek.y - r * 0.04))
+            for dx in [-1.0, 0, 1] {
+                hatch.addPath(line(x + dx - 0.35, y + 0.7, x + dx + 0.35, y - 0.7))
             }
-            face.stroke(hatch, with: .color(Color(hex: 0xd63052, opacity: 0.85)), style: StrokeStyle(lineWidth: r * 0.02, lineCap: .round))
+            brush.line(hatch, Color(hex: 0xd63052), width: 0.36)
         }
-        let nose = ellipse(0, r * 0.12, r * 0.13, r * 0.09)
-        face.fill(nose, with: .color(Self.ink))
-        drawMouthAndTongue(in: face, r: r, flip: flip, time: time, nose: nose)
+        drawMouthAndTongue(with: brush, flip: flip, time: time)
+        // On top, so the tongue's tip tucks under it
+        brush.oval(0, -8.7, 3.6, 2.6, PupShape.nose)
         drawSmears(in: context, time: time)
     }
 
-    /// A closed :3 mouth in the face's coordinates, the tongue hanging from under it, or flipped up over it to the nose.
-    private func drawMouthAndTongue(in face: GraphicsContext, r: Double, flip: Double, time: Double, nose: Path) {
-        let mouthY = r * 0.27, width = r * 0.2, lobe = r * 0.085
-        let crease = StrokeStyle(lineWidth: max(1.5, r * 0.022), lineCap: .round)
+    /// Where the two curves of the mouth meet, how far the tongue hangs below them, and how high its tip goes in a lick.
+    private static let mouthY = -3.2
+    private static let tongueDrop = 5.4
+    private static let tuckY = -6.6
+
+    /// A closed :3 mouth in the front view's units, the tongue hanging from under it, or flipped up over it to the nose.
+    private func drawMouthAndTongue(with brush: PupBrush, flip: Double, time: Double) {
+        let face = brush.context
+        let mouthY = Self.mouthY, width = 4.6, crease = 0.45
         // Hanging, panting a little; it pulls in as it flips up.
-        let drop = r * (0.24 + sin(time * 11) * 0.03) * (1 - flip)
+        let drop = (Self.tongueDrop + sin(time * 11) * 0.55) * (1 - flip)
         let tipY = mouthY + max(drop, width / 2)
 
         // Only the part below the two curves of the :3 shows, so its root sits behind the mouth.
         var hanging = face
-        var below = Path()
-        below.move(to: CGPoint(x: -lobe * 2, y: mouthY))
-        below.addArc(center: CGPoint(x: -lobe, y: mouthY), radius: lobe, startAngle: .radians(.pi), endAngle: .zero, clockwise: true)
-        below.addArc(center: CGPoint(x: lobe, y: mouthY), radius: lobe, startAngle: .radians(.pi), endAngle: .zero, clockwise: true)
-        below.addLine(to: CGPoint(x: lobe * 2, y: mouthY + r))
-        below.addLine(to: CGPoint(x: -lobe * 2, y: mouthY + r))
-        below.closeSubpath()
-        hanging.clip(to: below)
+        hanging.clip(to: PupShape.belowFrontMouth)
         let tongue = UnevenRoundedRectangle(
             topLeadingRadius: width * 0.15, bottomLeadingRadius: width / 2, bottomTrailingRadius: width / 2, topTrailingRadius: width * 0.15
-        ).path(in: CGRect(x: -width / 2, y: mouthY - width * 0.2, width: width, height: tipY - mouthY + width * 0.2))
+        ).path(in: CGRect(x: -width / 2, y: mouthY - 0.9, width: width, height: tipY - mouthY + 0.9))
         hanging.fill(tongue, with: .linearGradient(
-            Gradient(stops: [.init(color: Color(hex: 0xc8445c), location: 0), .init(color: Color(hex: 0xff7a90), location: 0.35), .init(color: Color(hex: 0xff8fa2), location: 1)]),
+            Gradient(stops: [.init(color: Color(hex: 0xc8445c), location: 0), .init(color: PupShape.tongue, location: 0.45)]),
             startPoint: CGPoint(x: 0, y: mouthY), endPoint: CGPoint(x: 0, y: tipY)
         ))
-        hanging.stroke(line(0, mouthY + lobe * 0.6, 0, lerp(mouthY, tipY, 0.7)), with: .color(Color(hex: 0xc8465f, opacity: 0.55)), style: crease)
+        PupBrush(context: hanging).line(line(0, mouthY + 1, 0, lerp(mouthY, tipY, 0.7)), Color(hex: 0xc8465f, opacity: 0.55), width: crease)
 
-        // The :3: a short line down from the nose, then a curve to each side.
-        var mouth = line(0, r * 0.2, 0, mouthY)
-        mouth.addArc(center: CGPoint(x: -lobe, y: mouthY), radius: lobe, startAngle: .zero, endAngle: .radians(.pi * 0.95), clockwise: false)
-        mouth.move(to: CGPoint(x: 0, y: mouthY))
-        mouth.addArc(center: CGPoint(x: lobe, y: mouthY), radius: lobe, startAngle: .radians(.pi), endAngle: .radians(.pi * 0.05), clockwise: true)
-        face.stroke(mouth, with: .color(Self.ink), style: StrokeStyle(lineWidth: r * 0.04, lineCap: .round))
+        brush.line(PupShape.frontMouth, PupShape.nose, width: 1.4)
 
         guard flip > 0.03 else { return }
         // Flipped: in front of the :3, rising to the nose and widening until it hides both curves, darker underside showing.
-        let flippedWidth = lerp(width, lobe * 4 + r * 0.07, flip)
-        let top = lerp(mouthY, r * 0.19, flip), bottom = mouthY + lerp(width * 0.35, lobe + r * 0.04, flip)
+        let flippedWidth = lerp(width, 12.6, flip)
+        let top = lerp(mouthY, Self.tuckY, flip), bottom = mouthY + lerp(1.6, 2.4, flip)
         let height = bottom - top
         face.fill(
             Path(roundedRect: CGRect(x: -flippedWidth / 2, y: top, width: flippedWidth, height: height), cornerRadius: min(flippedWidth, height) / 2),
-            with: .linearGradient(Gradient(colors: [Color(hex: 0xd9445f), Color(hex: 0xff7a90)]), startPoint: CGPoint(x: 0, y: bottom), endPoint: CGPoint(x: 0, y: top))
+            with: .linearGradient(Gradient(colors: [Color(hex: 0xd9445f), PupShape.tongue]), startPoint: CGPoint(x: 0, y: bottom), endPoint: CGPoint(x: 0, y: top))
         )
-        face.stroke(line(0, bottom - width * 0.2, 0, lerp(bottom, top, 0.7)), with: .color(Color(hex: 0xaa2846, opacity: 0.5)), style: crease)
-        // The nose again, on top, so the tip tucks under it
-        face.fill(nose, with: .color(Self.ink))
+        brush.line(line(0, bottom - 0.9, 0, lerp(bottom, top, 0.7)), Color(hex: 0xaa2846, opacity: 0.5), width: crease)
     }
 
     /// The streak each lick leaves on the glass: a faint wet band along the tongue tip's path, with a shine line.
@@ -739,7 +671,7 @@ private func line(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) -> Pat
     return path
 }
 
-private extension Color {
+extension Color {
     init(hex: UInt32, opacity: Double = 1) {
         self.init(.sRGB, red: Double(hex >> 16 & 0xff) / 255, green: Double(hex >> 8 & 0xff) / 255, blue: Double(hex & 0xff) / 255, opacity: opacity)
     }

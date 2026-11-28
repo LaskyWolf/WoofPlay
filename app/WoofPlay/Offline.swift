@@ -79,20 +79,23 @@ struct OfflineTitle: View {
     }
 }
 
-/// The Woof apps' offline mark: a curled-up pup whose ear takes the app's accent, with z's floating up.
+/// The offline mark: the green pup curled up asleep, with z's in the app's accent floating up from its head.
 struct SleepingPup: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @State private var breathes = false
 
-    private static let size = CGSize(width: 64, height: 40)
+    /// The part of the drawing the pup fills, in its own units.
+    private static let box = CGRect(x: 10, y: 22, width: 106, height: 54)
+    private static let scale: CGFloat = 0.68
     /// One z every this many seconds, three in the air at a time.
     static let zCycle = 3.2
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Canvas { context, size in
-                draw(in: &context, scale: size.width / Self.size.width)
+            Canvas { context, _ in
+                context.scaleBy(x: Self.scale, y: Self.scale)
+                context.translateBy(x: -Self.box.minX, y: -Self.box.minY)
+                PupBrush(context: context).drawAsleep()
             }
             .scaleEffect(x: 1, y: breathes ? 1.06 : 1, anchor: .bottom)
             if reduceMotion {
@@ -109,7 +112,7 @@ struct SleepingPup: View {
                 }
             }
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.box.width * Self.scale, height: Self.box.height * Self.scale)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: Self.zCycle / 2).repeatForever(autoreverses: true)) { breathes = true }
@@ -124,49 +127,7 @@ struct SleepingPup: View {
             .foregroundStyle(.tint)
             .scaleEffect(0.6 + 0.55 * progress)
             .opacity(fadeIn * (1 - progress))
-            .offset(x: 25 + 14 * progress, y: -8 - 22 * progress)
-    }
-
-    private func draw(in context: inout GraphicsContext, scale: CGFloat) {
-        context.scaleBy(x: scale, y: scale)
-        let isDark = colorScheme == .dark
-        let back = Color(white: isDark ? 0.9 : 0.8)
-        let head = Color(white: isDark ? 0.95 : 0.87)
-        let shade = Color(white: isDark ? 0.82 : 0.72)
-        let ink = Color(white: 0.11)
-        let accent = GraphicsContext.Shading.style(TintShapeStyle.tint)
-
-        var body = Path()
-        body.move(to: CGPoint(x: 16, y: 36))
-        body.addCurve(to: CGPoint(x: 40, y: 14), control1: CGPoint(x: 16, y: 22), control2: CGPoint(x: 27, y: 14))
-        body.addCurve(to: CGPoint(x: 60, y: 31), control1: CGPoint(x: 52, y: 14), control2: CGPoint(x: 60, y: 22))
-        body.addCurve(to: CGPoint(x: 55, y: 36), control1: CGPoint(x: 60, y: 34), control2: CGPoint(x: 58, y: 36))
-        body.closeSubpath()
-        context.fill(body, with: .color(back))
-        context.fill(Path(ellipseIn: CGRect(x: 42.5, y: 23.5, width: 13, height: 13)), with: .color(shade))
-
-        var tail = Path()
-        tail.move(to: CGPoint(x: 59, y: 29))
-        tail.addCurve(to: CGPoint(x: 53, y: 36), control1: CGPoint(x: 62, y: 33), control2: CGPoint(x: 59, y: 37))
-        context.stroke(tail, with: .color(back), style: StrokeStyle(lineWidth: 4, lineCap: .round))
-
-        context.fill(Path(ellipseIn: CGRect(x: 11, y: 15, width: 20, height: 20)), with: .color(head))
-        context.fill(Path(ellipseIn: CGRect(x: 3.5, y: 24.5, width: 15, height: 10)), with: .color(head))
-        context.fill(Path(ellipseIn: CGRect(x: 2.5, y: 25.9, width: 4.2, height: 4.2)), with: .color(ink))
-
-        var eye = Path()
-        eye.move(to: CGPoint(x: 14, y: 23.5))
-        eye.addQuadCurve(to: CGPoint(x: 18.6, y: 23.5), control: CGPoint(x: 16.3, y: 25.5))
-        context.stroke(eye, with: .color(ink), style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
-
-        var ear = Path()
-        ear.move(to: CGPoint(x: 22, y: 15))
-        ear.addCurve(to: CGPoint(x: 31, y: 27), control1: CGPoint(x: 30, y: 12), control2: CGPoint(x: 34, y: 19))
-        ear.addCurve(to: CGPoint(x: 24, y: 27), control1: CGPoint(x: 29.5, y: 30.5), control2: CGPoint(x: 25, y: 30.5))
-        ear.closeSubpath()
-        context.fill(ear, with: accent)
-
-        context.fill(Path(ellipseIn: CGRect(x: 10, y: 33.4, width: 14, height: 5.2)), with: .color(shade))
+            .offset(x: 64 + 14 * progress, y: -8 - 22 * progress)
     }
 }
 
