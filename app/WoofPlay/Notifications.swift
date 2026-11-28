@@ -227,8 +227,10 @@ private struct NotificationRow: View {
             // The History page's row: the cover, the channel's picture on its edge, then the text.
             HStack(spacing: Layout.rowSpacing) {
                 if let thumbnail = item.thumbnail, let id = item.videoId {
-                    Thumbnail(url: thumbnail, videoId: id, maxPixels: 400)
+                    Thumbnail(url: thumbnail, videoId: id, showsDownload: false, maxPixels: 400)
                         .frame(width: Layout.videoSmall)
+                        // The channel's picture takes the right edge.
+                        .overlay(alignment: .bottomLeading) { DownloadedBadge(videoId: id, isCompact: true) }
                         .deArrowMark(id, size: 24)
                         .clipShape(.rect(cornerRadius: Layout.cardRadius, style: .continuous))
                         .notched(.trailing)
@@ -259,7 +261,7 @@ private struct NotificationRow: View {
         }
         .sheet(isPresented: $showsPlaylists) {
             if let id = item.videoId {
-                PlaylistPickerSheet(video: YouTubeVideo(videoId: id, title: item.videoTitle))
+                PlaylistPickerSheet(videos: [YouTubeVideo(videoId: id, title: item.videoTitle)])
             }
         }
     }

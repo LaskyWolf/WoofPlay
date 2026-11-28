@@ -4,8 +4,8 @@ import SwiftyTube
 extension View {
     /// The long press menu. Same layout as Woof Music: actions row, queue, then the rest.
     /// `background` is what's behind the view; nil is for a view that fills its own shape.
-    func videoMenu(_ video: YouTubeVideo, feedback: [FeedbackAction] = [], collaborators: [Collaborator] = [], background: AnyShapeStyle? = AnyShapeStyle(Color(.systemBackground)), onRemove: (() -> Void)? = nil, onRemoveFromPlaylist: (() -> Void)? = nil) -> some View {
-        modifier(VideoMenuModifier(video: video, feedback: feedback, collaborators: collaborators, background: background, onRemove: onRemove, onRemoveFromPlaylist: onRemoveFromPlaylist))
+    func videoMenu(_ video: YouTubeVideo, feedback: [FeedbackAction] = [], collaborators: [Collaborator] = [], background: AnyShapeStyle? = AnyShapeStyle(Color(.systemBackground)), onRemove: (() -> Void)? = nil, onRemoveFromPlaylist: (() -> Void)? = nil, onSelect: (() -> Void)? = nil) -> some View {
+        VideoMenuHost(content: self, video: video, feedback: feedback, collaborators: collaborators, background: background, onRemove: onRemove, onRemoveFromPlaylist: onRemoveFromPlaylist, onSelect: onSelect)
     }
 
     /// A long press lifts only what the view draws, so text would float over the blur. This
@@ -26,32 +26,38 @@ extension View {
     }
 }
 
-private struct VideoMenuModifier: ViewModifier {
+/// A view that holds the row rather than a modifier, whose content is a placeholder
+/// that draws nothing in the lifted copy.
+private struct VideoMenuHost<Content: View>: View {
+    let content: Content
     let video: YouTubeVideo
     let feedback: [FeedbackAction]
     let collaborators: [Collaborator]
     let background: AnyShapeStyle?
     let onRemove: (() -> Void)?
     let onRemoveFromPlaylist: (() -> Void)?
+    let onSelect: (() -> Void)?
     @Environment(Router.self) private var router
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.rowsOverBlur) private var rowsOverBlur
     @State private var showsPlaylists = false
     @State private var size = CGSize.zero
 
-    func body(content: Content) -> some View {
-        menu(on: content)
+    var body: some View {
+        menu
             .sheet(isPresented: $showsPlaylists) {
-                PlaylistPickerSheet(video: video)
+                PlaylistPickerSheet(videos: [video])
             }
     }
 
     private var items: some View {
-        VideoMenuItems(video: video, feedback: feedback, collaborators: collaborators, onRemove: onRemove, onRemoveFromPlaylist: onRemoveFromPlaylist, router: router, showsPlaylists: $showsPlaylists)
+        VideoMenuItems(video: video, feedback: feedback, collaborators: collaborators, onRemove: onRemove, onRemoveFromPlaylist: onRemoveFromPlaylist, onSelect: onSelect, router: router, showsPlaylists: $showsPlaylists)
     }
 
     /// Over a blurred cover a backing would show at rest, so only the lifted copy gets one.
     @ViewBuilder
-    private func menu(on content: Content) -> some View {
+    private var menu: some View {
         if rowsOverBlur, let background {
             content
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
@@ -62,7 +68,11 @@ private struct VideoMenuModifier: ViewModifier {
                         .frame(width: size.width, height: size.height)
                         .padding(Layout.rowPadding)
                         .background(background, in: RoundedRectangle(cornerRadius: Layout.tileRadius, style: .continuous))
+                        // The copy is drawn outside the page, so it needs the page's surroundings.
                         .environment(router)
+                        .environmentObject(settings)
+                        .tint(settings.accentColor)
+                        .environment(\.colorScheme, colorScheme)
                         // The page grows out of the row itself, not this copy.
                         .environment(\.videoZoomSpace, nil)
                 }
@@ -85,6 +95,8 @@ struct VideoMenuItems: View {
     var collaborators: [Collaborator] = []
     var onRemove: (() -> Void)?
     var onRemoveFromPlaylist: (() -> Void)?
+    /// Starts picking several videos.
+    var onSelect: (() -> Void)?
     let router: Router
     @Binding var showsPlaylists: Bool
     @Environment(\.playlistVideos) private var playlistVideos
@@ -145,6 +157,9 @@ struct VideoMenuItems: View {
                     router.run { try await DownloadStore.shared.download(video, from: playlistVideos, maxHeight: router.maxHeight) }
                 }
             }
+            if let onSelect {
+                Button("Select", systemImage: "checkmark.circle", action: onSelect)
+            }
             if let onRemoveFromPlaylist {
                 Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive, action: onRemoveFromPlaylist)
             }
@@ -202,9 +217,41 @@ enum PlaylistActions {
         )
     }
 
-    /// Your playlists, and whether each one has this video.
-    static func options(for videoId: String) async -> [PlaylistOption] {
-        guard let json = try? await YouTubeAPI.post("playlist/get_add_to_playlist", body: ["videoIds": [videoId], "excludeWatchLater": true]),
+    /// YouTube can refuse an edit and still answer normally, so this checks what it says.
+    static func edit(_ playlistId: String, _ actions: [[String: Any]]) async throws {
+        let json = try await InnerTubeClient.woofplay.editPlaylist(
+            playlistId: playlistId.hasPrefix("VL") ? String(playlistId.dropFirst(2)) : playlistId,
+            actions: actions
+        )
+        if json["status"] as? String == "STATUS_FAILED" {
+            throw YouTubeAPIError(errorDescription: "YouTube didn't save this change to the playlist.")
+        }
+    }
+
+    /// YouTube's action for the row now at `index`, placed next to the one above it, or below it at the top.
+    /// Nil when YouTube gave no id for the row or its neighbours.
+    static func moveAction(for index: Int, in setVideoIds: [String?]) -> [String: Any]? {
+        guard let id = setVideoIds[index] else { return nil }
+        if index > 0, let above = setVideoIds[index - 1] {
+            return ["action": "ACTION_MOVE_VIDEO_AFTER", "setVideoId": id, "movedSetVideoIdPredecessor": above]
+        }
+        if index + 1 < setVideoIds.count, let below = setVideoIds[index + 1] {
+            return ["action": "ACTION_MOVE_VIDEO_BEFORE", "setVideoId": id, "movedSetVideoIdSuccessor": below]
+        }
+        return nil
+    }
+
+    static func selfCheck() {
+        assert(moveAction(for: 2, in: ["a", "b", "c"])?["movedSetVideoIdPredecessor"] as? String == "b")
+        assert(moveAction(for: 0, in: ["a", "b", "c"])?["movedSetVideoIdSuccessor"] as? String == "b")
+        assert(moveAction(for: 1, in: [nil, "b", "c"])?["movedSetVideoIdSuccessor"] as? String == "c")
+        assert(moveAction(for: 0, in: [nil, "b"]) == nil)
+        assert(moveAction(for: 0, in: ["a"]) == nil)
+    }
+
+    /// Your playlists, and whether each one has all these videos.
+    static func options(for videoIds: [String]) async -> [PlaylistOption] {
+        guard let json = try? await YouTubeAPI.post("playlist/get_add_to_playlist", body: ["videoIds": videoIds, "excludeWatchLater": true]),
               let rows = JSON.first("playlists", in: json) as? [[String: Any]] else { return [] }
         return rows.compactMap { row in
             guard let option = row["playlistAddToOptionRenderer"] as? [String: Any],
@@ -215,9 +262,9 @@ enum PlaylistActions {
     }
 }
 
-/// Woof Music's Add to Playlist sheet. Tapping a playlist again takes the video out.
+/// Woof Music's Add to Playlist sheet. Tapping a playlist again takes the videos out.
 struct PlaylistPickerSheet: View {
-    let video: YouTubeVideo
+    let videos: [YouTubeVideo]
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @State private var playlists: [PlaylistOption] = []
@@ -273,7 +320,7 @@ struct PlaylistPickerSheet: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Create") { createAndAdd() }
             } message: {
-                Text("Adds “\(video.title)” once created.")
+                Text(videos.count == 1 ? "Adds “\(videos[0].title)” once created." : "Adds \(videos.count) videos once created.")
             }
         }
         .presentationDetents([.medium, .large])
@@ -283,7 +330,7 @@ struct PlaylistPickerSheet: View {
 
     /// YouTube says which playlists have the video, and the Library page has their covers.
     private func load() async {
-        let options = await PlaylistActions.options(for: video.videoId)
+        let options = await PlaylistActions.options(for: videos.map(\.videoId))
         let json = try? await InnerTubeClient.woofplay.browse(browseId: "FEplaylist_aggregation")
         let library = json.map { YouTubeFeedParser.playlists(in: $0) } ?? []
         if options.isEmpty {
@@ -312,8 +359,8 @@ struct PlaylistPickerSheet: View {
         router.run {
             let json = try await InnerTubeClient.woofplay.createPlaylist(title: title)
             guard let id = JSON.string("playlistId", in: json) else { return }
-            try await PlaylistActions.add(video.videoId, to: id)
-            playlists.insert(PlaylistOption(id: id, title: title, count: "1 video", containsVideo: true), at: 0)
+            for video in videos { try await PlaylistActions.add(video.videoId, to: id) }
+            playlists.insert(PlaylistOption(id: id, title: title, count: videos.count == 1 ? "1 video" : "\(videos.count) videos", containsVideo: true), at: 0)
         }
     }
 
@@ -322,10 +369,12 @@ struct PlaylistPickerSheet: View {
         let target = !playlist.containsVideo
         playlists[index].containsVideo = target
         router.run {
-            if target {
-                try await PlaylistActions.add(video.videoId, to: playlist.id)
-            } else {
-                try await PlaylistActions.remove(video.videoId, from: playlist.id)
+            for video in videos {
+                if target {
+                    try await PlaylistActions.add(video.videoId, to: playlist.id)
+                } else {
+                    try await PlaylistActions.remove(video.videoId, from: playlist.id)
+                }
             }
         }
     }

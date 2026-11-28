@@ -78,6 +78,8 @@ final class FeedModel {
     private var nextToken: String?
     private var nextQuery: String?
     private(set) var isHome = false
+    /// The cover someone gave this playlist. Without one, YouTube shows a video's picture.
+    private(set) var cover: String?
     private var isPlaylist = false
     private var isSubscriptions = false
     /// Home keeps asking for pages until this many rows are new to the person.
@@ -93,6 +95,14 @@ final class FeedModel {
     var rowVideos: [YouTubeVideo] {
         items.compactMap {
             if case .video(let video, _) = $0 { return video }
+            return nil
+        }
+    }
+
+    /// A playlist's rows, with the ids that moving or removing them needs.
+    var playlistRows: [(video: YouTubeVideo, extras: VideoExtras)] {
+        items.compactMap {
+            if case .video(let video, let extras) = $0 { return (video, extras) }
             return nil
         }
     }
@@ -150,6 +160,7 @@ final class FeedModel {
             guard generation == loadGeneration else { return }
             page = page.filter(shows)
             if case .browse(let id, _) = source { isPlaylist = id.hasPrefix("VL") } else { isPlaylist = false }
+            cover = isPlaylist ? Self.ownCover(in: json) : nil
             if isHome {
                 let file = SavedHome.file
                 await offMain { SavedHome.write(json, to: file) }
@@ -269,6 +280,37 @@ final class FeedModel {
         items.removeAll { $0.id == item.id }
     }
 
+    func removeRows(_ videoIds: Set<String>) {
+        items.removeAll {
+            if case .video(let video, _) = $0 { return videoIds.contains(video.videoId) }
+            return false
+        }
+    }
+
+    /// Moves a playlist's row and returns the edit that saves it.
+    /// Nil when it's back where it was, or YouTube gave no id to save it with, and then nothing moves.
+    func movePlaylistRow(from source: IndexSet, to destination: Int) -> [String: Any]? {
+        guard source.count == 1, let from = source.first else { return nil }
+        let to = destination > from ? destination - 1 : destination
+        var rows = playlistRows
+        rows.move(fromOffsets: source, toOffset: destination)
+        guard to != from, let action = PlaylistActions.moveAction(for: to, in: rows.map(\.extras.setVideoId)) else { return nil }
+        // Anything that isn't a video keeps its place.
+        var next = rows.makeIterator()
+        items = items.map { item in
+            guard case .video = item, let row = next.next() else { return item }
+            return .video(row.video, row.extras)
+        }
+        return action
+    }
+
+    /// The largest size, which comes last. The address of one YouTube picked from a video has no "pl_c".
+    private static func ownCover(in json: [String: Any]) -> String? {
+        let sources = JSON.first("sources", in: JSON.first("heroImage", in: json["header"])) as? [[String: Any]]
+        guard let url = sources?.last?["url"] as? String, url.contains("/pl_c/") else { return nil }
+        return url
+    }
+
     /// The newest posts from these channels. YouTube has no feed of them, so this reads each channel's tab.
     func loadPosts(ofChannels ids: [String]) async {
         struct Page: @unchecked Sendable { let json: [String: Any]? }
@@ -315,14 +357,27 @@ final class FeedModel {
     static func allVideos(ofPlaylist playlistId: String) async -> [YouTubeVideo] {
         let model = FeedModel()
         await model.load(.browse(YouTubeFeeds.playlistBrowseId(playlistId)))
-        while model.hasMore, let last = model.items.last {
-            let count = model.items.count
-            await model.loadMore(after: last)
-            // A failed page keeps its token, so stop instead of asking again forever.
-            if model.items.count == count { break }
-        }
+        await model.loadAll()
         return model.videos
     }
+
+    /// Every page that's left.
+    func loadAll() async {
+        while !Task.isCancelled {
+            // Scrolling may have asked for a page already.
+            if isLoading {
+                try? await Task.sleep(for: Self.loadingCheck)
+                continue
+            }
+            guard hasMore, let last = items.last else { return }
+            let count = items.count
+            await loadMore(after: last)
+            // A failed page keeps its token, so stop instead of asking again forever.
+            if items.count == count { return }
+        }
+    }
+
+    private static let loadingCheck = Duration.milliseconds(100)
 
     /// The chip YouTube marks as selected is "All", which is simply the page itself.
     nonisolated private static func parseChips(_ json: [String: Any]) -> [FeedChip] {
@@ -1217,21 +1272,11 @@ struct FeedRows: View {
     let model: FeedModel
     var isCompact = false
     var shortsGrid = false
-    /// Set on a playlist the user can edit, to offer removing videos.
-    var editablePlaylistId: String?
-    /// Set on a playlist, so a tapped video carries on with the ones after it.
-    var playlistTitle: String?
     var keeps: ((FeedItem) -> Bool)?
     var mixedIn: [TwitchChannel] = []
     @Environment(Router.self) private var router
-    @State private var pendingRemoval: PendingRemoval?
     /// One mixed-in card after this many rows. A Shorts shelf is one row.
     private static let mixEvery = 5
-
-    private struct PendingRemoval {
-        let item: FeedItem
-        let extras: VideoExtras
-    }
 
     var body: some View {
         let shown = keeps.map { model.items.filter($0) } ?? model.items
@@ -1252,14 +1297,6 @@ struct FeedRows: View {
                     .transition(.opacity)
             }
         }
-        .confirmationDialog(
-            "Remove from this playlist?",
-            isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
-            titleVisibility: .visible,
-            presenting: pendingRemoval
-        ) { removal in
-            Button("Remove from Playlist", role: .destructive) { remove(removal) }
-        }
     }
 
     private func mixed(after index: Int) -> TwitchChannel? {
@@ -1268,34 +1305,11 @@ struct FeedRows: View {
         return mixedIn[count / Self.mixEvery - 1]
     }
 
-    private func removal(of item: FeedItem, extras: VideoExtras) -> (() -> Void)? {
-        guard editablePlaylistId != nil, extras.setVideoId != nil else { return nil }
-        return { pendingRemoval = PendingRemoval(item: item, extras: extras) }
-    }
-
-    private func remove(_ removal: PendingRemoval) {
-        guard let playlistId = editablePlaylistId, let setVideoId = removal.extras.setVideoId else { return }
-        do {
-            model.remove(removal.item)
-            router.run {
-                _ = try await InnerTubeClient.woofplay.editPlaylist(
-                    playlistId: playlistId,
-                    actions: [["action": "ACTION_REMOVE_VIDEO", "setVideoId": setVideoId]]
-                )
-            }
-        }
-    }
-
-    private func playAction(for video: YouTubeVideo) -> (() -> Void)? {
-        guard let playlistTitle else { return nil }
-        return { router.playPlaylist(video, title: playlistTitle, model: model) }
-    }
-
     @ViewBuilder
     private func row(_ item: FeedItem) -> some View {
         switch item {
         case .video(let video, let extras):
-            VideoButton(video: video, extras: extras, isCompact: isCompact, onRemove: { model.remove(item) }, onRemoveFromPlaylist: removal(of: item, extras: extras), onPlay: playAction(for: video))
+            VideoButton(video: video, extras: extras, isCompact: isCompact, onRemove: { model.remove(item) })
                 .padding(.horizontal, Layout.screenPadding)
                 .padding(.vertical, isCompact ? Layout.rowPadding : Layout.rowSpacing)
         case .shorts(let title, let videos):
@@ -1338,6 +1352,7 @@ struct VideoButton: View {
     var isNarrow = false
     var onRemove: (() -> Void)?
     var onRemoveFromPlaylist: (() -> Void)?
+    var onSelect: (() -> Void)?
     var onPlay: (() -> Void)?
     @Environment(Router.self) private var router
 
@@ -1360,7 +1375,7 @@ struct VideoButton: View {
                 VideoRow(video: video, extras: extras, isNarrow: isNarrow, onPlay: play)
             }
         }
-        .videoMenu(video, feedback: extras.feedback, collaborators: extras.collaborators, onRemove: onRemove, onRemoveFromPlaylist: onRemoveFromPlaylist)
+        .videoMenu(video, feedback: extras.feedback, collaborators: extras.collaborators, onRemove: onRemove, onRemoveFromPlaylist: onRemoveFromPlaylist, onSelect: onSelect)
     }
 }
 
@@ -1397,10 +1412,10 @@ struct VideoRow: View {
                             Spacer(minLength: 0)
                             if !hasAvatar { StatusBadge(video: video, extras: extras) }
                             VideoBadge(video: video, extras: extras)
+                            DownloadedBadge(videoId: video.videoId)
                         }
                     }
                     .deArrowMark(video.videoId)
-                    .overlay(alignment: .topTrailing) { DownloadedBadge(videoId: video.videoId) }
                     .clipShape(.rect(cornerRadius: Layout.tileRadius))
                     .notched(isOn: hasAvatar)
                     .videoZoomSource(video.videoId)
@@ -1792,14 +1807,14 @@ struct CompactVideoRow: View {
                 .overlay { WatchProgressLine(video: video, extras: extras) }
                 .deArrowMark(video.videoId, size: 24)
                 .overlay(alignment: .topTrailing) {
-                    HStack(spacing: 0) {
-                        DownloadedBadge(videoId: video.videoId)
-                        if !showsAvatar { StatusBadge(video: video, extras: extras, isCompact: true) }
-                    }
+                    if !showsAvatar { StatusBadge(video: video, extras: extras, isCompact: true) }
                 }
-                // The channel's picture takes the right edge, so the length moves to the bottom left.
+                // The channel's picture takes the right edge, so these move to the bottom left.
                 .overlay(alignment: showsAvatar ? .bottomLeading : .bottomTrailing) {
-                    VideoBadge(video: video, extras: extras, isCompact: true)
+                    HStack(alignment: .bottom, spacing: 0) {
+                        VideoBadge(video: video, extras: extras, isCompact: true)
+                        DownloadedBadge(videoId: video.videoId, isCompact: true)
+                    }
                 }
                 .clipShape(.rect(cornerRadius: Layout.cardRadius, style: .continuous))
                 .notched(.trailing, isOn: showsAvatar)
@@ -2036,7 +2051,7 @@ struct Thumbnail: View {
         Color(.secondarySystemFill)
             .aspectRatio(aspect, contentMode: .fit)
             .overlay { VideoCoverImage(url: url, videoId: videoId, isShort: isShort, maxPixels: maxPixels) }
-            .overlay(alignment: .topTrailing) {
+            .overlay(alignment: .bottomTrailing) {
                 if showsDownload { DownloadedBadge(videoId: videoId) }
             }
             .clipShape(.rect(cornerRadius: Layout.tileRadius))
@@ -2147,8 +2162,15 @@ private struct ShortCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Thumbnail(url: video.thumbnailURL, videoId: video.videoId, isShort: true, aspect: Layout.shortAspect, maxPixels: Self.coverPixels)
-                .overlay(alignment: .bottomLeading) { CoverTitle(video: video, font: .caption.weight(.semibold)) }
+            Thumbnail(url: video.thumbnailURL, videoId: video.videoId, isShort: true, aspect: Layout.shortAspect, showsDownload: false, maxPixels: Self.coverPixels)
+                // The title makes room for the badge in the same corner.
+                .overlay(alignment: .bottomLeading) {
+                    HStack(alignment: .bottom, spacing: 0) {
+                        CoverTitle(video: video, font: .caption.weight(.semibold))
+                        Spacer(minLength: 0)
+                        DownloadedBadge(videoId: video.videoId)
+                    }
+                }
                 .deArrowMark(video.videoId, size: 26)
                 .clipShape(.rect(cornerRadius: Layout.tileRadius))
                 .notched()

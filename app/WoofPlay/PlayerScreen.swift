@@ -1679,7 +1679,7 @@ private struct WatchDetailsView: View {
         }
         .sheet(isPresented: $showsPlaylists) {
             if let video = router.current {
-                PlaylistPickerSheet(video: video)
+                PlaylistPickerSheet(videos: [video])
             }
         }
     }
@@ -2055,8 +2055,31 @@ struct CommentsCard: View {
 private struct QueueCard: View {
     @Environment(Router.self) private var router
     @State private var showsAll = false
+    /// Two lines of title and one of channel, which large text makes taller than the cover.
+    @ScaledMetric(relativeTo: .subheadline) private var textHeight: CGFloat = 60
 
     private static let collapsedCount = 4
+    /// Opened, the card scrolls inside past this many, so a drag can carry a row further than the screen.
+    private static let openCount = 7
+
+    /// The list is inside the page's own scrolling, so it needs its height from here.
+    private var rowHeight: CGFloat {
+        max(Layout.videoSmall / Layout.videoAspect, textHeight) + Layout.rowPadding * 2
+    }
+
+    private var visibleCount: Int {
+        min(router.queue.count, showsAll ? Self.openCount : Self.collapsedCount)
+    }
+
+    /// A unique id per row: the video's, plus a counter for repeats, since a video can be queued twice.
+    private var rows: [(id: String, video: YouTubeVideo)] {
+        var seen: [String: Int] = [:]
+        return (showsAll ? router.queue : Array(router.queue.prefix(Self.collapsedCount))).map { video in
+            let count = seen[video.videoId, default: 0]
+            seen[video.videoId] = count + 1
+            return (count == 0 ? video.videoId : "\(video.videoId)#\(count)", video)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.rowSpacing) {
@@ -2068,18 +2091,36 @@ private struct QueueCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            LazyVStack(alignment: .leading, spacing: Layout.rowSpacing) {
-                ForEach(showsAll ? router.queue : Array(router.queue.prefix(Self.collapsedCount)), id: \.videoId) { video in
-                    Button {
-                        router.playFromQueue(video)
-                    } label: {
-                        CompactVideoRow(video: video)
+            List {
+                ForEach(rows, id: \.id) { row in
+                    HStack(spacing: Layout.rowSpacing) {
+                        Button {
+                            router.playFromQueue(row.video)
+                        } label: {
+                            CompactVideoRow(video: row.video)
+                        }
+                        .buttonStyle(ZoomPressStyle(scale: 0.98))
+                        .videoMenu(row.video, background: AnyShapeStyle(Color(.secondarySystemBackground)))
+                        ReorderGrip()
                     }
-                    .buttonStyle(ZoomPressStyle(scale: 0.98))
-                    // The card is material, so a solid color behind each row showed as a black block.
-                    .videoMenu(video, background: AnyShapeStyle(.ultraThinMaterial))
+                    .padding(.horizontal, Layout.rowSpacing)
+                    .frame(height: rowHeight)
+                    .bareListRow()
                 }
+                .onMove { router.moveInQueue(from: $0, to: $1) }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .contentMargins(.vertical, 0, for: .scrollContent)
+            .scrollIndicators(.hidden)
+            .scrollDisabled(!showsAll || router.queue.count <= visibleCount)
+            .scrollBounceBehavior(.basedOnSize)
+            .environment(\.defaultMinListRowHeight, rowHeight)
+            // The card's material shows through the rows, so only a lifted row gets a backing.
+            .environment(\.rowsOverBlur, true)
+            .frame(height: rowHeight * CGFloat(visibleCount))
+            // Out to the card's edges, which leaves room around a lifted row.
+            .padding(.horizontal, -Layout.rowSpacing)
             if router.queue.count > Self.collapsedCount {
                 Button(showsAll ? "Show Less" : "Show All") {
                     withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .snappy) { showsAll.toggle() }

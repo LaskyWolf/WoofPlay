@@ -208,7 +208,7 @@ private struct DetailSideHeader<Header: View>: ViewModifier {
 /// Woof Music's blurred artwork that fades into the page behind a header.
 struct BlurredArtworkBackdrop: View {
     let url: String?
-    private static let height: CGFloat = 400
+    static let height: CGFloat = 400
     /// Reaches under the navigation bar and fills the pull-down overscroll.
     private static let overflow: CGFloat = 300
 
@@ -295,6 +295,8 @@ struct VideoListHeader: View {
     let title: String
     let cover: String?
     let videos: [YouTubeVideo]
+    /// False when the page draws it with `scrollingBackdrop`.
+    var showsBackdrop = true
     let onPlayAll: () -> Void
     @Environment(Router.self) private var router
     @EnvironmentObject private var settings: AppSettings
@@ -326,10 +328,41 @@ struct VideoListHeader: View {
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
             // In landscape the side header's page-wide blur replaces this one.
-            if verticalSizeClass != .compact {
+            if showsBackdrop, verticalSizeClass != .compact {
                 BlurredArtworkBackdrop(url: cover)
             }
         }
+    }
+}
+
+/// Keeps the scroll position to itself, so scrolling redraws only the backdrop.
+private struct ScrollingBackdrop: ViewModifier {
+    let url: String?
+    @State private var scrolled: CGFloat = 0
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, offset in
+                // Past its own height the backdrop is out of sight.
+                scrolled = min(offset, BlurredArtworkBackdrop.height)
+            }
+            .background(alignment: .top) {
+                // In landscape the side header's page-wide blur replaces this one.
+                if verticalSizeClass != .compact {
+                    BlurredArtworkBackdrop(url: url).offset(y: -scrolled)
+                }
+            }
+    }
+}
+
+extension View {
+    /// Goes on a `List` that starts with `VideoListHeader`. Inside a row, the blurred cover would draw over
+    /// the rows next to it, so it goes behind the list and moves with it.
+    func scrollingBackdrop(url: String?) -> some View {
+        modifier(ScrollingBackdrop(url: url))
     }
 }
 

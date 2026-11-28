@@ -63,7 +63,12 @@ final class Router {
     private static let longestShort = 180
     var selectedTab = AppSettings.savedStartTab
     /// The open Shorts page. With `shortsModel` set and this nil, the Short is in the floating card.
-    var shortsRoute: ShortsRoute?
+    var shortsRoute: ShortsRoute? {
+        didSet {
+            guard (shortsRoute == nil) != (oldValue == nil) else { return }
+            Orientation.shortsPageChanged(isOpen: shortsRoute != nil)
+        }
+    }
     var hashtagRoute: HashtagRoute?
     private(set) var shortsModel: ShortsModel?
     /// Like `isWatchPageOnScreen`, for the Shorts player's layer.
@@ -161,6 +166,8 @@ final class Router {
     private(set) var skippedSegments: Set<String> = []
     private var currentStream: LoadedStream?
     private var playlistModel: FeedModel?
+    /// The playlist's videos the queue already took in. The queue can be reordered, so its last one says nothing.
+    private var linedUp: Set<String> = []
     /// What the current video was started from, for downloading its neighbours.
     var playlistVideos: [YouTubeVideo] { playlistModel?.videos ?? [] }
     private var backgroundTask: Task<Void, Never>?
@@ -277,6 +284,7 @@ final class Router {
         let videos = model.videos.filter { !$0.isShort }
         play(video)
         queue = Array(videos.drop { $0.videoId != video.videoId }.dropFirst())
+        linedUp = Set(videos.map(\.videoId))
         playlistTitle = title
         playlistModel = model
         refillQueue()
@@ -294,12 +302,13 @@ final class Router {
         Task {
             if model.hasMore, let last = model.items.last { await model.loadMore(after: last) }
             guard playlistModel === model else { return }
-            // Carries on after the last one already lined up, including pages the playlist screen loaded.
-            let videos = model.videos.filter { !$0.isShort }
-            let lined = Set(queue.map(\.videoId) + [current?.videoId].compactMap { $0 })
-            guard let index = videos.lastIndex(where: { lined.contains($0.videoId) }) else { return }
-            queue += videos[(index + 1)...]
+            // Also takes in the pages the playlist screen loaded.
+            queue += model.videos.filter { !$0.isShort && linedUp.insert($0.videoId).inserted }
         }
+    }
+
+    func moveInQueue(from source: IndexSet, to destination: Int) {
+        queue.move(fromOffsets: source, toOffset: destination)
     }
 
     func openShorts(_ videos: [YouTubeVideo], start: YouTubeVideo) {
@@ -424,11 +433,14 @@ final class Router {
     }
 
     func playNext(_ video: YouTubeVideo) {
-        if current == nil {
-            play(video, expand: false)
-        } else {
-            queue.insert(video, at: 0)
-        }
+        playNext([video])
+    }
+
+    /// In this order, right after the video playing.
+    func playNext(_ videos: [YouTubeVideo]) {
+        var videos = videos[...]
+        if current == nil, let first = videos.popFirst() { play(first, expand: false) }
+        queue.insert(contentsOf: videos, at: 0)
     }
 
     func addToQueue(_ video: YouTubeVideo) {
@@ -835,7 +847,7 @@ final class Router {
         liveChatToken = chatToken
         async let dislikes = DislikeCounts.fetch(videoId: videoId)
         async let comment = CommentsPage.topComment(token: loaded.commentsToken)
-        async let options = PlaylistActions.options(for: videoId)
+        async let options = PlaylistActions.options(for: [videoId])
         let (dislikeCount, firstComment, playlists) = await (dislikes, comment, options)
         guard current?.videoId == videoId else { return }
         setDetails {

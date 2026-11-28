@@ -635,6 +635,7 @@ struct ShortcutTile: View {
 }
 
 /// Woof Music's playlist page: header card over the blurred cover, then compact rows.
+/// Drag a row to move it, or select several to change them together.
 struct PlaylistPage: View {
     let title: String
     let playlistId: String
@@ -642,14 +643,23 @@ struct PlaylistPage: View {
     @Environment(Router.self) private var router
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var model = FeedModel()
+    @State private var selection = VideoSelection()
     @State private var newTitle: String?
-    @State private var isRenaming = false
-    @State private var draftTitle = ""
+    @State private var newCover: String?
+    @State private var isEditing = false
+    @State private var pendingRemoval: YouTubeVideo?
+    @State private var lastSave: Task<Void, Never>?
 
     private var shownTitle: String { newTitle ?? title }
-    /// Liked Videos follows your likes, so it can't be edited like a playlist.
-    private var allowsRemoving: Bool { playlistId != YouTubeFeeds.likedVideosPlaylistId }
-    private var allowsRenaming: Bool { allowsRemoving && playlistId != YouTubeFeeds.watchLaterPlaylistId }
+    private var cover: String? { newCover ?? model.cover ?? videos.first?.thumbnailURL }
+    /// It follows your likes, so it can't be edited like a playlist.
+    private var isLiked: Bool { playlistId == YouTubeFeeds.likedVideosPlaylistId }
+
+    /// YouTube gives these ids only in playlists you can edit, so an empty one gets the benefit of the doubt.
+    private var isEditable: Bool {
+        !isLiked && playlistId != YouTubeFeeds.watchLaterPlaylistId && model.didLoadFresh
+            && (videos.isEmpty || model.playlistRows.contains { $0.extras.setVideoId != nil })
+    }
 
     private var videos: [YouTubeVideo] { model.rowVideos }
 
@@ -661,62 +671,136 @@ struct PlaylistPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                // In landscape the header sits in its own column instead.
-                if verticalSizeClass != .compact {
-                    header
-                }
-                if videos.isEmpty, model.isLoading {
-                    LoadingRows(kind: .compact)
-                }
-                if videos.isEmpty, !model.isLoading {
-                    ContentUnavailableView {
-                        Label(model.errorText == nil ? "No Videos" : "Couldn't Load", systemImage: "play.rectangle")
-                    } description: {
-                        if let errorText = model.errorText { Text(errorText) }
-                    }
-                }
-                FeedRows(model: model, isCompact: true, editablePlaylistId: allowsRemoving ? playlistId : nil, playlistTitle: shownTitle)
-                    .environment(\.playlistVideos, videos)
-            }
-        }
-        .toolbar {
-            Menu("Options", systemImage: "ellipsis") {
-                Button("Download", systemImage: "arrow.down.to.line") {
-                    Task {
-                        DownloadStore.shared.download(await FeedModel.allVideos(ofPlaylist: playlistId), maxHeight: router.maxHeight)
-                    }
-                }
-                if allowsRenaming {
-                    Button("Rename", systemImage: "pencil") {
-                        draftTitle = shownTitle
-                        isRenaming = true
-                    }
+        list
+            .toolbar { toolbarItems }
+            .sheet(isPresented: $isEditing) {
+                PlaylistEditSheet(playlistId: playlistId, title: shownTitle, cover: cover) { name in
+                    newTitle = name
+                } onCover: { url in
+                    newCover = url
+                    if url == nil { Task { await load() } }
                 }
             }
+            .confirmationDialog(
+                "Remove from this playlist?",
+                isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+                titleVisibility: .visible,
+                presenting: pendingRemoval
+            ) { video in
+                Button("Remove from Playlist", role: .destructive) { remove([video.videoId]) }
+            }
+            .sensoryFeedback(.selection, trigger: selection.selected)
+            .detailSideHeader(url: cover) { header }
+            .detailBarTitle(shownTitle, pinnedTitle: selection.isActive ? "\(selection.selected.count) selected" : nil)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .tappingRefresh { await load() }
+            .task {
+                if model.items.isEmpty { await load() }
+            }
+    }
+
+    private var list: some View {
+        let rows = model.playlistRows
+        return List {
+            // In landscape the header sits in its own column instead.
+            if verticalSizeClass != .compact {
+                header.bareListRow()
+            }
+            if rows.isEmpty, model.isLoading {
+                LoadingRows(kind: .compact).bareListRow()
+            }
+            if rows.isEmpty, !model.isLoading {
+                ContentUnavailableView {
+                    Label(model.errorText == nil ? "No Videos" : "Couldn't Load", systemImage: "play.rectangle")
+                } description: {
+                    if let errorText = model.errorText { Text(errorText) }
+                }
+                .bareListRow()
+            }
+            ForEach(rows, id: \.video.videoId) { item in
+                row(item.video, item.extras, isLast: item.video.videoId == rows.last?.video.videoId)
+                    .bareListRow()
+                    .moveDisabled(!canMove(item.extras))
+            }
+            .onMove(perform: moveRow)
+            if model.items.contains(where: Self.isOther) {
+                VStack(spacing: 0) {
+                    FeedRows(model: model, isCompact: true, keeps: Self.isOther)
+                }
+                .bareListRow()
+            }
         }
-        .alert("Rename Playlist", isPresented: $isRenaming) {
-            TextField("Title", text: $draftTitle)
-            Button("Cancel", role: .cancel) {}
-            Button("Rename") {
-                let name = draftTitle
-                newTitle = name
-                router.run {
-                    _ = try await InnerTubeClient.woofplay.editPlaylist(
-                        playlistId: playlistId,
-                        actions: [["action": "ACTION_SET_PLAYLIST_NAME", "playlistName": name]]
-                    )
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 1)
+        .environment(\.playlistVideos, videos)
+        .scrollingBackdrop(url: cover)
+    }
+
+    private var toolbarItems: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if selection.isActive {
+                SelectAllButton(selection: selection, model: model)
+                VideoSelectionMenu(
+                    selection: selection, model: model, isLiked: isLiked,
+                    onUnlike: { unlike($0) },
+                    onRemove: pickedRemoval
+                )
+                Button("Done") { selection.end() }
+            } else {
+                if !videos.isEmpty {
+                    Button("Select", systemImage: "checkmark.circle") { selection.begin() }
+                }
+                Menu("Options", systemImage: "ellipsis") {
+                    Button("Download", systemImage: "arrow.down.to.line") {
+                        Task {
+                            DownloadStore.shared.download(await FeedModel.allVideos(ofPlaylist: playlistId), maxHeight: router.maxHeight)
+                        }
+                    }
+                    if isEditable {
+                        Button("Edit Playlist", systemImage: "pencil") { isEditing = true }
+                    }
                 }
             }
         }
-        .detailSideHeader(url: videos.first?.thumbnailURL) { header }
-        .detailBarTitle(shownTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .tappingRefresh { await load() }
-        .task {
-            if model.items.isEmpty { await load() }
+    }
+
+    private func row(_ video: YouTubeVideo, _ extras: VideoExtras, isLast: Bool) -> some View {
+        HStack(spacing: Layout.rowSpacing) {
+            if selection.isActive {
+                SelectableVideoRow(video: video, extras: extras, selection: selection)
+            } else {
+                VideoButton(
+                    video: video, extras: extras, isCompact: true,
+                    onRemove: { model.removeRows([video.videoId]) },
+                    onRemoveFromPlaylist: isLiked || extras.setVideoId == nil ? nil : { pendingRemoval = video },
+                    onSelect: { selection.begin(with: video) },
+                    onPlay: { router.playPlaylist(video, title: shownTitle, model: model) }
+                )
+                // Outside the menu, so a long press here only drags.
+                if canMove(extras) { ReorderGrip() }
+            }
+        }
+        .padding(.horizontal, Layout.screenPadding)
+        .padding(.vertical, Layout.rowPadding)
+        // Moving another row to the end asks for the next page too.
+        .task(id: isLast) {
+            if isLast, let last = model.items.last { await model.loadMore(after: last) }
+        }
+    }
+
+    /// Anything YouTube adds to the page besides its videos goes after them, so it can't be dragged.
+    private static func isOther(_ item: FeedItem) -> Bool {
+        if case .video = item { return false }
+        return true
+    }
+
+    private var header: some View {
+        VideoListHeader(meta: meta, title: shownTitle, cover: cover, videos: videos, showsBackdrop: false) {
+            if let first = videos.first {
+                router.playPlaylist(first, title: shownTitle, model: model)
+            }
         }
     }
 
@@ -724,10 +808,57 @@ struct PlaylistPage: View {
         await model.load(.browse(YouTubeFeeds.playlistBrowseId(playlistId)))
     }
 
-    private var header: some View {
-        VideoListHeader(meta: meta, title: shownTitle, cover: videos.first?.thumbnailURL, videos: videos) {
-            if let first = videos.first {
-                router.playPlaylist(first, title: shownTitle, model: model)
+    // MARK: Changes
+
+    private func canMove(_ extras: VideoExtras) -> Bool {
+        !isLiked && !selection.isActive && extras.setVideoId != nil
+    }
+
+    private var moveRow: ((IndexSet, Int) -> Void)? {
+        guard !isLiked, !selection.isActive else { return nil }
+        return { source, destination in
+            guard let action = model.movePlaylistRow(from: source, to: destination) else { return }
+            // The list already gave its own haptic when the row dropped.
+            save(confirms: false) { try await PlaylistActions.edit(playlistId, [action]) }
+        }
+    }
+
+    /// Removes the videos picked, when at least one of them can be.
+    private var pickedRemoval: (() -> Void)? {
+        let ids = selection.selected
+        guard !isLiked, model.playlistRows.contains(where: { ids.contains($0.video.videoId) && $0.extras.setVideoId != nil }) else { return nil }
+        return { remove(ids) }
+    }
+
+    private func remove(_ videoIds: Set<String>) {
+        let removed = model.playlistRows.filter { videoIds.contains($0.video.videoId) && $0.extras.setVideoId != nil }
+        let actions: [[String: Any]] = removed.compactMap { row in
+            row.extras.setVideoId.map { ["action": "ACTION_REMOVE_VIDEO", "setVideoId": $0] }
+        }
+        guard !actions.isEmpty else { return }
+        model.removeRows(Set(removed.map(\.video.videoId)))
+        save { try await PlaylistActions.edit(playlistId, actions) }
+    }
+
+    private func unlike(_ videos: [YouTubeVideo]) {
+        model.removeRows(Set(videos.map(\.videoId)))
+        save {
+            for video in videos { try await YouTubeAPI.setLike("INDIFFERENT", videoId: video.videoId) }
+        }
+    }
+
+    /// The page has already changed. Edits go one at a time and in order, because a move names the row
+    /// next to it. When one fails, the page goes back to what YouTube has.
+    private func save(confirms: Bool = true, _ edit: @escaping () async throws -> Void) {
+        let previous = lastSave
+        lastSave = Task {
+            await previous?.value
+            do {
+                try await edit()
+                if confirms { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            } catch {
+                router.actionMessage = error.localizedDescription
+                await load()
             }
         }
     }

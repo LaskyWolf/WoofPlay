@@ -46,12 +46,23 @@ enum Orientation {
     private static let tiltCheck: TimeInterval = 0.5
     /// Share of gravity along one edge that counts as the phone being turned that way.
     private static let tiltThreshold = 0.7
+    /// Pressing the button only needs to know which way the phone leans, so a little is enough.
+    private static let leanThreshold = 0.1
     /// Leaving full screen needs the phone nearly upright, for this many checks in a row.
     private static let uprightThreshold = 0.85
     private static let uprightChecks = 3
 
     static func videoPageChanged(isOpen: Bool) {
         if !isOpen { motion.stopAccelerometerUpdates() }
+        apply(.allButUpsideDown, request: nil)
+    }
+
+    /// While it's open, `apply` ignores what the video page and the sensor ask for.
+    private static var isShortsPageOpen = false
+
+    /// Shorts are upright videos, so their page never turns, and turns back a phone already on its side.
+    static func shortsPageChanged(isOpen: Bool) {
+        isShortsPageOpen = isOpen
         apply(.allButUpsideDown, request: nil)
     }
 
@@ -80,8 +91,7 @@ enum Orientation {
             guard let gravity = data?.acceleration else { return }
             let tilt = Self.side(x: gravity.x, y: gravity.y)
             if side == nil {
-                // Flat on a table says nothing, so it takes the usual side.
-                side = tilt == .portrait || tilt == nil ? .landscapeRight : tilt
+                side = Self.firstSide(x: gravity.x)
                 apply(.landscape, request: side)
             } else if tilt == .portrait {
                 upright += 1
@@ -107,7 +117,16 @@ enum Orientation {
         return nil
     }
 
+    /// The side the phone already leans to. Straight up or flat on a table says nothing, so it takes the usual one.
+    static func firstSide(x: Double) -> UIInterfaceOrientationMask {
+        x > leanThreshold ? .landscapeLeft : .landscapeRight
+    }
+
     static func selfCheck() {
+        assert(firstSide(x: 0.95) == .landscapeLeft)
+        assert(firstSide(x: 0.3) == .landscapeLeft)
+        assert(firstSide(x: -0.3) == .landscapeRight)
+        assert(firstSide(x: 0.02) == .landscapeRight)
         assert(side(x: 0, y: -1) == .portrait)
         assert(side(x: 0.95, y: -0.1) == .landscapeLeft)
         assert(side(x: -0.95, y: 0.1) == .landscapeRight)
@@ -124,7 +143,8 @@ enum Orientation {
     }
 
     private static func apply(_ newMask: UIInterfaceOrientationMask, request: UIInterfaceOrientationMask?) {
-        mask = newMask
+        let request: UIInterfaceOrientationMask? = isShortsPageOpen ? .portrait : request
+        mask = isShortsPageOpen ? .portrait : newMask
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         var controller = scene?.keyWindow?.rootViewController
         while let current = controller {

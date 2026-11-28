@@ -865,19 +865,22 @@ private final class DownloadSession: NSObject, URLSessionDownloadDelegate {
 }
 
 extension View {
-    /// `DownloadedBadge` in the cover's top corner.
+    /// `DownloadedBadge` in the cover's bottom-right corner.
     func downloadBadge(_ videoId: String) -> some View {
-        overlay(alignment: .topTrailing) { DownloadedBadge(videoId: videoId) }
+        overlay(alignment: .bottomTrailing) { DownloadedBadge(videoId: videoId) }
     }
 }
 
-/// A small mark on a saved video's cover. Only this video's answer redraws it.
+/// Woof Music's mark on a saved video's cover: a squircle in the accent colour, in the bottom-right corner.
+/// Only this video's answer redraws it. Next to a `VideoBadge`, it takes the same margins.
 struct DownloadedBadge: View {
     let videoId: String
+    let isCompact: Bool
     @State private var isDownloaded: Bool
 
-    init(videoId: String) {
+    init(videoId: String, isCompact: Bool = false) {
         self.videoId = videoId
+        self.isCompact = isCompact
         _isDownloaded = State(initialValue: DownloadStore.shared.isDownloaded(videoId))
     }
 
@@ -886,11 +889,11 @@ struct DownloadedBadge: View {
         ZStack {
             if isDownloaded {
                 Image(systemName: "arrow.down.to.line")
-                    .font(.caption2.weight(.bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 22, height: 22)
-                    .background(Color.black.opacity(0.78), in: .circle)
-                    .padding(Layout.cardSpacing)
+                    .background(.tint, in: .rect(cornerRadius: 7, style: .continuous))
+                    .padding(isCompact ? Layout.cardSpacing : Layout.rowPadding)
                     .accessibilityLabel("Downloaded")
             }
         }

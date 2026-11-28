@@ -51,6 +51,7 @@ struct WoofPlayApp: App {
                 SponsorBlock.selfCheck()
                 LockupDetails.selfCheck()
                 FeedParser.selfCheck()
+                PlaylistActions.selfCheck()
                 DeArrow.selfCheck()
                 DiagnosticsSection.selfCheck()
                 CommentsPage.selfCheck()

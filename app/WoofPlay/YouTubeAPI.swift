@@ -195,6 +195,74 @@ enum YouTubeAPI {
         }
     }
 
+    /// Sets a playlist's cover as Woof Music does, the way YouTube Music's own page works: the upload gives
+    /// the picture an id, and an edit puts it on the playlist. Returns its address, when YouTube gives one.
+    /// YouTube doesn't document this, so each step says when it's the one that fails.
+    static func setPlaylistCover(_ jpeg: Data, of playlistId: String) async throws -> String? {
+        let auth = await InnerTubeClient.woofplay.currentAuth()
+        guard let sapisid = auth.sapisid else {
+            throw YouTubeAPIError(errorDescription: "Sign in to change a playlist's cover.")
+        }
+        let origin = YouTubeService.music.origin
+
+        func refused(_ step: String) -> YouTubeAPIError {
+            YouTubeAPIError(errorDescription: "YouTube refused the cover (\(step)).")
+        }
+
+        // Carries the sign-in, so it only goes to YouTube itself and never follows a redirect elsewhere.
+        func send(_ body: Data?, to url: URL, headers: [String: String], step: String) async throws -> (Data, HTTPURLResponse) {
+            guard isYouTube(url) else { throw refused(step) }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.httpShouldHandleCookies = false
+            request.setValue(auth.cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; "), forHTTPHeaderField: "Cookie")
+            request.setValue(SAPISIDAuth.authorizationHeader(sapisid: sapisid, origin: origin), forHTTPHeaderField: "Authorization")
+            request.setValue(origin, forHTTPHeaderField: "Origin")
+            request.setValue(origin, forHTTPHeaderField: "X-Origin")
+            request.setValue(origin + "/", forHTTPHeaderField: "Referer")
+            request.setValue("0", forHTTPHeaderField: "X-Goog-AuthUser")
+            request.setValue(secondaryChannel(in: auth.dataSyncId), forHTTPHeaderField: "X-Goog-PageId")
+            request.setValue("application/x-www-form-urlencoded;charset=utf-8", forHTTPHeaderField: "Content-Type")
+            for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
+            let (data, response) = try await URLSession.shared.data(for: request, delegate: NoRedirects())
+            guard let response = response as? HTTPURLResponse, response.statusCode == 200 else { throw refused(step) }
+            return (data, response)
+        }
+
+        guard let start = URL(string: origin + "/playlist_image_upload/playlist_custom_thumbnail") else { throw refused("upload start") }
+        let (_, session) = try await send(nil, to: start, headers: [
+            "X-Goog-Upload-Protocol": "resumable",
+            "X-Goog-Upload-Command": "start",
+            "X-Goog-Upload-Header-Content-Length": String(jpeg.count),
+        ], step: "upload start")
+        guard let upload = session.value(forHTTPHeaderField: "x-goog-upload-url").flatMap({ URL(string: $0) }) else {
+            throw refused("upload start")
+        }
+
+        let (reply, _) = try await send(jpeg, to: upload, headers: [
+            "X-Goog-Upload-Command": "upload, finalize",
+            "X-Goog-Upload-Offset": "0",
+        ], step: "image upload")
+        guard let json = (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any],
+              let blobId = json["encryptedBlobId"] as? String else { throw refused("image upload") }
+
+        let response = try await InnerTubeClient(config: .music, auth: auth).editPlaylist(
+            playlistId: playlistId.hasPrefix("VL") ? String(playlistId.dropFirst(2)) : playlistId,
+            actions: [[
+                "action": "ACTION_SET_CUSTOM_THUMBNAIL",
+                "addedCustomThumbnail": [
+                    "imageKey": ["type": "PLAYLIST_IMAGE_TYPE_CUSTOM_THUMBNAIL", "name": "studio_square_thumbnail"],
+                    "playlistScottyEncryptedBlobId": blobId,
+                ] as [String: Any],
+            ]]
+        )
+        guard response["status"] as? String == "STATUS_SUCCEEDED" else { throw refused("playlist update") }
+        // The header also has the owner's picture, so this reads only the cover's own field.
+        let header = JSON.first("musicResponsiveHeaderRenderer", in: response["newHeader"]) as? [String: Any]
+        return JSON.lastThumbnail(header?["thumbnail"])
+    }
+
     static func selfCheck() {
         let linked = JSON.linkedText(["content": " Go ▶ here\n", "commandRuns": [
             ["startIndex": 4, "length": 4, "onTap": ["innertubeCommand": ["commandMetadata": ["webCommandMetadata": ["url": "/watch?v=dQw4w9WgXcQ&t=42s"]]]]],

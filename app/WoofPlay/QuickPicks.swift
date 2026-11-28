@@ -115,18 +115,21 @@ private struct QuickPickCard: View {
 
     var body: some View {
         Button { router.openVideo(video) } label: {
-            Thumbnail(url: video.thumbnailURL, videoId: video.videoId)
+            Thumbnail(url: video.thumbnailURL, videoId: video.videoId, showsDownload: false)
                 .overlay(alignment: .bottom) {
-                    VideoTitle(video: video)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Layout.chipSpacing)
-                        .padding(.bottom, Layout.rowPadding)
-                        .padding(.top, Layout.rowSpacing * 2)
-                        .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
+                    HStack(alignment: .bottom, spacing: 0) {
+                        VideoTitle(video: video)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, Layout.chipSpacing)
+                            .padding(.bottom, Layout.rowPadding)
+                        DownloadedBadge(videoId: video.videoId)
+                    }
+                    .padding(.top, Layout.rowSpacing * 2)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
                 }
                 .overlay(alignment: .topLeading) {
                     if isPinned {

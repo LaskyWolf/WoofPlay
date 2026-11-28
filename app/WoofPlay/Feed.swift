@@ -432,7 +432,9 @@ enum FeedParser {
 
     private static func appendVideoOrPlaylist(_ dict: [String: Any], into items: inout [FeedItem]) {
         if let video = LockupDetails.fixed(YouTubeFeedParser.videos(in: dict), in: dict).first {
-            if video.isShort {
+            let setVideoId = JSON.string("setVideoId", in: dict)
+            // A Short in your own playlist stays a row, to keep the id that moving or removing it needs.
+            if video.isShort, setVideoId == nil {
                 items.append(.shorts(title: nil, [video]))
             } else {
                 let percent = (JSON.first("percentDurationWatched", in: dict) ?? JSON.first("startPercent", in: dict)) as? Double
@@ -442,7 +444,7 @@ enum FeedParser {
                     progress: percent.map { $0 / 100 },
                     startSeconds: JSON.first("startTimeSeconds", in: dict) as? Double,
                     isUpcoming: JSON.first("upcomingEventData", in: dict) != nil,
-                    setVideoId: JSON.string("setVideoId", in: dict),
+                    setVideoId: setVideoId,
                     isMembersOnly: hasMembersBadge(dict)
                 )))
             }
