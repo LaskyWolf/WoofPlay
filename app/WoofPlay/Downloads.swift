@@ -864,21 +864,17 @@ private final class DownloadSession: NSObject, URLSessionDownloadDelegate {
     }
 }
 
-extension View {
-    /// `DownloadedBadge` in the cover's bottom-right corner.
-    func downloadBadge(_ videoId: String) -> some View {
-        overlay(alignment: .bottomTrailing) { DownloadedBadge(videoId: videoId) }
-    }
-}
-
-/// Woof Music's mark on a saved video's cover: a squircle in the accent colour, in the bottom-right corner.
-/// Only this video's answer redraws it. Next to a `VideoBadge`, it takes the same margins.
+/// The download sticker on a saved video's cover. `coverMarks` places it. Only this video's answer redraws it.
 struct DownloadedBadge: View {
     let videoId: String
     let isCompact: Bool
     @State private var isDownloaded: Bool
 
-    init(videoId: String, isCompact: Bool = false) {
+    private static let size: CGFloat = 36
+    private static let compactSize: CGFloat = 28
+    private static let tilt = 8.0
+
+    init(videoId: String, isCompact: Bool) {
         self.videoId = videoId
         self.isCompact = isCompact
         _isDownloaded = State(initialValue: DownloadStore.shared.isDownloaded(videoId))
@@ -888,16 +884,14 @@ struct DownloadedBadge: View {
         // The ZStack stays when empty: it keeps the subscription, at no width.
         ZStack {
             if isDownloaded {
-                Image(systemName: "arrow.down.to.line")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 22, height: 22)
-                    .background(.tint, in: .rect(cornerRadius: 7, style: .continuous))
-                    .padding(isCompact ? Layout.cardSpacing : Layout.rowPadding)
+                let size = isCompact ? Self.compactSize : Self.size
+                Sticker(art: .download)
+                    .frame(width: size, height: size)
+                    .rotationEffect(.degrees(Self.tilt))
+                    .accessibilityElement()
                     .accessibilityLabel("Downloaded")
             }
         }
-        .allowsHitTesting(false)
         .glyphMotion(isDownloaded ? .arrowDrop : nil, trigger: isDownloaded)
         .onReceive(DownloadStore.shared.$items.map { [videoId] in $0.contains { $0.id == videoId } }.removeDuplicates()) {
             isDownloaded = $0
@@ -1054,7 +1048,7 @@ struct DownloadsView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if store.items.isEmpty, store.active.isEmpty, store.waiting.isEmpty, torrents.jobs.isEmpty, store.importing == 0 {
                     ContentUnavailableView {
-                        Label("No Downloads Yet", systemImage: "arrow.down.to.line")
+                        PupLabel(title: "No Downloads Yet", page: .downloads)
                     } description: {
                         Text("Long press a video and choose Download.")
                     } actions: {

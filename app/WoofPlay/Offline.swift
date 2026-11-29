@@ -135,6 +135,9 @@ struct SleepingPup: View {
 /// then Library's shortcuts. Downloads opens what's saved on the phone; the other two need a connection.
 struct OfflinePage: View {
     @ObservedObject private var store = DownloadStore.shared
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// Landscape has little height, so short rows leave more of it to the game.
+    private var isLandscape: Bool { verticalSizeClass == .compact }
 
     /// How faded a shortcut that can't open offline is.
     private static let unavailableOpacity = 0.45
@@ -146,17 +149,15 @@ struct OfflinePage: View {
                 .padding(.top, Layout.contentTopGap)
                 .frame(maxHeight: .infinity)
             HStack(spacing: 10) {
-                unavailable(ShortcutTile(title: "Liked Videos", subtitle: "Online only", icon: "hand.thumbsup.fill", tint: .lime, covers: []))
-                unavailable(ShortcutTile(title: "Watch Later", subtitle: "Online only", icon: "clock.fill", tint: .yellow, covers: []))
+                unavailable(ShortcutTile(kind: .liked, subtitle: "Online only", isWide: isLandscape))
+                unavailable(ShortcutTile(kind: .watchLater, subtitle: "Online only", isWide: isLandscape))
                 ZoomLink(wholeLabel: true) {
                     DownloadsView().toolbarVisibility(.hidden, for: .tabBar)
                 } label: {
                     ShortcutTile(
-                        title: "Downloads",
+                        kind: .downloads,
                         subtitle: store.importing > 0 ? "Adding files…" : store.items.isEmpty ? "Nothing saved" : "\(store.items.count) \(store.items.count == 1 ? "video" : "videos")",
-                        icon: "arrow.down.circle.fill",
-                        tint: .violet,
-                        covers: store.items.prefix(2).map { YouTubeVideo.cover(of: $0.video.videoId) }
+                        isWide: isLandscape
                     )
                 }
                 .buttonStyle(ZoomPressStyle())

@@ -14,8 +14,10 @@ final class MpvPlayer: ObservableObject {
     let clock = PlayerClock()
     var time: Double { clock.time }
     @Published private(set) var speed = 1.0
-    /// False until the new video draws its first frame. The layer keeps the old frame until then.
+    /// False until the new video can play, even with nothing showing it.
     @Published private(set) var isVideoReady = false
+    /// False until the new video has been on screen. From then on, its last frame stays in `stillLayer`.
+    @Published private(set) var hasPicture = false
     @Published private(set) var duration: Double = 0
     /// The picture's width over its height, so overlays can sit on the picture itself.
     @Published private(set) var videoAspect = Double(Layout.videoAspect)
@@ -37,7 +39,16 @@ final class MpvPlayer: ObservableObject {
     let videoLayer: AVSampleBufferDisplayLayer = {
         let layer = AVSampleBufferDisplayLayer()
         layer.videoGravity = .resizeAspect
-        layer.backgroundColor = UIColor.black.cgColor
+        // Clear, so `stillLayer` shows through.
+        layer.backgroundColor = UIColor.clear.cgColor
+        return layer
+    }()
+    /// The video's last frame, right under `videoLayer`. mpv erases the picture when its output opens or closes:
+    /// in the background, when a stream loads again, after an error and at the end. This then shows instead of black.
+    let stillLayer: CALayer = {
+        let layer = CALayer()
+        // These change at once, instead of fading.
+        layer.actions = ["contents": NSNull(), "hidden": NSNull()]
         return layer
     }()
     /// Called on the main thread when a video plays to its end.
@@ -48,6 +59,14 @@ final class MpvPlayer: ObservableObject {
     private let queue = DispatchQueue(label: "com.laskywolf.woofplay.mpv")
     private var mpv: OpaquePointer?
     private var videoEnabled = true
+    /// Changes only on `queue`.
+    private var picture = Picture.shown
+    private var readySince = Date.distantPast
+    /// Goes up with each new video, so the one before can't leave its still behind.
+    private var stillNumber = 0
+    private var lastStill = Date.distantPast
+    /// iOS may not let the app draw a still unless it's active.
+    private var isAppActive = true
     private var decoderResets = 0
     private var resyncs = 0
     private var lastDropCount = 0
@@ -55,7 +74,19 @@ final class MpvPlayer: ObservableObject {
     private var observers: [Any] = []
 
     private static let logLimit = 100
-    private static let frameContext = CIContext()
+    private static let frameContext = CIContext(options: [.cacheIntermediates: false])
+    private static let stillQueue = DispatchQueue(label: "com.laskywolf.woofplay.still", qos: .userInitiated)
+    /// Sharp enough to fill the screen.
+    private static let stillWidth: CGFloat = 1920
+    // ponytail: errors and the end give no warning, so their still can be this many seconds old. Save more often if it shows.
+    private static let stillInterval: TimeInterval = 1
+    private static let output = "avfoundation"
+    /// While nothing shows the picture, this keeps mpv's clock close to the sound. Key frames alone can be 5 seconds apart.
+    private static let readyFilter = "fps=\(Int(ticksPerSecond))"
+    /// mpv can decode only the key frames of these. VP9 would decode every frame, which is too much work in the background.
+    private static let readyFormats: Set<String> = ["h264", "hevc", "av1"]
+    /// How long the picture's data keeps coming on cellular or a hotspot while nothing shows it.
+    private static let meteredReadyTime: TimeInterval = 60
     private static let ticksPerSecond = 4.0
     /// Tries per video before leaving a failed picture alone, so it can't loop forever.
     private static let maxDecoderResets = 3
@@ -83,6 +114,7 @@ final class MpvPlayer: ObservableObject {
     }
 
     func load(url: String, start: Double = 0) {
+        keepStill()
         loadedURL = url
         liveStart = nil
         liveDelay = 0
@@ -109,20 +141,65 @@ final class MpvPlayer: ObservableObject {
         }
     }
 
-    /// Off while nothing shows the video, such as in the background.
+    private enum Picture {
+        case shown
+        /// Drawn to nothing, but its data keeps coming, so it comes back at once.
+        case ready
+        /// Not even downloaded. To bring it back, mpv downloads the picture and the sound again.
+        case off
+    }
+
+    /// Off while nothing shows the video, such as in the background, where iOS takes the decoder and the graphics chip away.
     func setVideoEnabled(_ enabled: Bool) {
         guard enabled != videoEnabled else { return }
         videoEnabled = enabled
-        setProperty("vid", enabled ? "auto" : "no")
-        // The track comes back behind the sound, so an exact seek to the same spot puts them in step.
-        if enabled { command(["seek", "0", "relative+exact"]) }
+        queue.async { [self] in
+            guard let mpv else { return }
+            if enabled { showPicture(mpv) } else { hidePicture(mpv) }
+        }
+    }
+
+    /// Runs on `queue`.
+    private func hidePicture(_ mpv: OpaquePointer) {
+        picture = .ready
+        readySince = Date()
+        // Changing the output starts a new decoder, which reads the frames to skip. Without
+        // a screen to draw to, it isn't the phone's own decoder, and the filter gets plain frames.
+        mpv_set_property_string(mpv, "vd-lavc-skipframe", "nonkey")
+        mpv_set_property_string(mpv, "vo", "null")
+        mpv_set_property_string(mpv, "vf", Self.readyFilter)
+        saveWork()
+    }
+
+    /// Runs on `queue`.
+    private func showPicture(_ mpv: OpaquePointer) {
+        let wasOff = picture == .off
+        picture = .shown
+        decoderResets = 0
+        mpv_set_property_string(mpv, "vd-lavc-skipframe", "default")
+        mpv_set_property_string(mpv, "vf", "")
+        // mpv also seeks to the same spot, which puts the picture in step with the sound.
+        mpv_set_property_string(mpv, "vo", Self.output)
+        guard wasOff else { return }
+        mpv_set_property_string(mpv, "vid", "auto")
+        _ = ["seek", "0", "relative+exact"].withUnsafeCArg { mpv_command(mpv, $0) }
+    }
+
+    /// Runs on `queue`. Turns a hidden picture off when keeping it ready takes too much work or mobile data.
+    /// Paused, it takes neither. The next video may be in another format, so this is checked again as it plays.
+    private func saveWork() {
+        guard let mpv, picture == .ready, value("pause", mpv) == "no", let format = value("video-format", mpv) else { return }
+        let hasWaited = Date().timeIntervalSince(readySince) > Self.meteredReadyTime
+        guard !Self.readyFormats.contains(format) || (hasWaited && Self.network.currentPath.isExpensive) else { return }
+        picture = .off
+        mpv_set_property_string(mpv, "vid", "no")
     }
 
     /// Runs on `queue`. A picture that falls behind or drops many frames is put back in step.
     // ponytail: the thresholds are guesses; tune them from the log if a resync shows up when nothing lagged.
     private func checkSmoothness() {
-        guard let mpv, resyncs < Self.maxResyncs,
-              value("pause", mpv) == "no", value("paused-for-cache", mpv) == "no", value("vid", mpv) != "no" else { return }
+        guard let mpv, picture == .shown, resyncs < Self.maxResyncs,
+              value("pause", mpv) == "no", value("paused-for-cache", mpv) == "no" else { return }
         let drops = Int(value("frame-drop-count", mpv) ?? "") ?? 0
         let drift = abs(Double(value("avsync", mpv) ?? "") ?? 0)
         defer { lastDropCount = drops }
@@ -196,6 +273,9 @@ final class MpvPlayer: ObservableObject {
         clock.time = 0
         duration = 0
         isBuffering = false
+        hasPicture = false
+        stillNumber += 1
+        stillLayer.contents = nil
         command(["stop"])
     }
 
@@ -213,11 +293,32 @@ final class MpvPlayer: ObservableObject {
 
     /// The picture showing right now, shrunk to this width. Nil until the video has a frame.
     func currentFrame(width: CGFloat) -> UIImage? {
+        displayedImage().flatMap { Self.draw($0, width: width) }.map { UIImage(cgImage: $0) }
+    }
+
+    private func displayedImage() -> CIImage? {
         guard isVideoReady, let buffer = videoLayer.sampleBufferRenderer.displayedPixelBuffer() else { return nil }
-        let image = CIImage(cvPixelBuffer: buffer)
+        return CIImage(cvPixelBuffer: buffer)
+    }
+
+    private static func draw(_ image: CIImage, width: CGFloat) -> CGImage? {
         let scale = width / max(image.extent.width, 1)
         let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        return Self.frameContext.createCGImage(small, from: small.extent).map { UIImage(cgImage: $0) }
+        return frameContext.createCGImage(small, from: small.extent)
+    }
+
+    /// Runs on the main thread. It takes the frame at once, before mpv can erase it, and draws it
+    /// off the main thread. With no frame to take, the last still stays.
+    private func keepStill() {
+        guard isAppActive, videoEnabled, hasPicture, let image = displayedImage() else { return }
+        lastStill = Date()
+        let number = stillNumber
+        Self.stillQueue.async { [weak self] in
+            guard let still = Self.draw(image, width: min(Self.stillWidth, image.extent.width)) else { return }
+            self?.publish {
+                if $0.stillNumber == number { $0.stillLayer.contents = still }
+            }
+        }
     }
 
     /// What mpv is doing right now, for the Diagnostics page.
@@ -242,7 +343,7 @@ final class MpvPlayer: ObservableObject {
         mpv_request_log_messages(mpv, "warn")
         var layerAddress = Int64(Int(bitPattern: Unmanaged.passUnretained(videoLayer).toOpaque()))
         mpv_set_option(mpv, "wid", MPV_FORMAT_INT64, &layerAddress)
-        mpv_set_option_string(mpv, "vo", "avfoundation")
+        mpv_set_option_string(mpv, "vo", Self.output)
         mpv_set_option_string(mpv, "avfoundation-composite-osd", "yes")
         mpv_set_option_string(mpv, "hwdec", "videotoolbox")
         mpv_set_option_string(mpv, "hwdec-codecs", "all")
@@ -274,7 +375,10 @@ final class MpvPlayer: ObservableObject {
 
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + Self.smoothnessCheck, repeating: Self.smoothnessCheck)
-        timer.setEventHandler { [weak self] in self?.checkSmoothness() }
+        timer.setEventHandler { [weak self] in
+            self?.checkSmoothness()
+            self?.saveWork()
+        }
         timer.resume()
         smoothnessTimer = timer
 
@@ -338,6 +442,14 @@ final class MpvPlayer: ObservableObject {
             center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
                 guard self?.isVideoReady == true else { return }
                 self?.queue.async { self?.activateAudioSession() }
+                self?.retryFailedPicture()
+            },
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.keepStill()
+                self?.isAppActive = false
+            },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.isAppActive = true
             },
             // iOS can take the video decoder away in the background, which leaves the picture black.
             videoLayer.observe(\.status, options: [.new]) { [weak self] layer, _ in
@@ -346,9 +458,17 @@ final class MpvPlayer: ObservableObject {
         ]
     }
 
+    /// The picture can fail in the background, such as in a locked phone's floating window. The decoder
+    /// can't restart there, so the tries made in the background don't count.
+    private func retryFailedPicture() {
+        guard videoEnabled, videoLayer.status == .failed else { return }
+        queue.async { [self] in decoderResets = 0 }
+        resetDecoder()
+    }
+
     private func resetDecoder() {
         queue.async { [self] in
-            guard let mpv, decoderResets < Self.maxDecoderResets else { return }
+            guard let mpv, picture == .shown, decoderResets < Self.maxDecoderResets else { return }
             decoderResets += 1
             publish { $0.addLog("[player] restarted the decoder at \($0.time.clockText)") }
             mpv_set_property_string(mpv, "hwdec", "no")
@@ -417,6 +537,7 @@ final class MpvPlayer: ObservableObject {
                     }
                     $0.isBuffering = false
                     $0.isVideoReady = true
+                    if $0.videoEnabled { $0.hasPicture = true }
                 }
             case MPV_EVENT_PROPERTY_CHANGE:
                 guard let property = event.pointee.data?.load(as: mpv_event_property.self),
@@ -429,7 +550,10 @@ final class MpvPlayer: ObservableObject {
                     } else {
                         player?.publish {
                             $0.isBuffering = isOn
-                            if isOn { $0.addLog("[player] ran out of video at \($0.time.clockText)") }
+                            if isOn {
+                                $0.keepStill()
+                                $0.addLog("[player] ran out of video at \($0.time.clockText)")
+                            }
                         }
                     }
                 } else if property.format == MPV_FORMAT_DOUBLE, let value = property.data?.load(as: Double.self), value.isFinite {
@@ -442,6 +566,7 @@ final class MpvPlayer: ObservableObject {
                         player?.publish {
                             $0.clock.time = value
                             $0.measureLiveDelay(at: value)
+                            if Date().timeIntervalSince($0.lastStill) >= Self.stillInterval { $0.keepStill() }
                         }
                     }
                 }
@@ -506,6 +631,9 @@ final class MpvVideoUIView: UIView {
             if isActive {
                 CATransaction.begin()
                 CATransaction.setAnimationDuration(0.25)
+                // It would already be at its new size, and show around the video as that changes size.
+                player.stillLayer.isHidden = true
+                CATransaction.setCompletionBlock { [player] in player.stillLayer.isHidden = false }
                 player.videoLayer.videoGravity = fills ? .resizeAspectFill : .resizeAspect
                 CATransaction.commit()
             }
@@ -537,10 +665,13 @@ final class MpvVideoUIView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if videoLayer.superlayer !== layer {
+            layer.addSublayer(player.stillLayer)
             layer.addSublayer(videoLayer)
         }
         videoLayer.videoGravity = fills ? .resizeAspectFill : .resizeAspect
         videoLayer.frame = bounds
+        player.stillLayer.contentsGravity = fills ? .resizeAspectFill : .resizeAspect
+        player.stillLayer.frame = bounds
         CATransaction.commit()
     }
 }

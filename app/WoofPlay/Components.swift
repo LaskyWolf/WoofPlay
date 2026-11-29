@@ -372,7 +372,7 @@ struct VideoPoster: View {
     let video: YouTubeVideo?
 
     var body: some View {
-        if !player.isVideoReady, let video {
+        if !player.hasPicture, let video {
             VideoCover(video: video)
         }
     }

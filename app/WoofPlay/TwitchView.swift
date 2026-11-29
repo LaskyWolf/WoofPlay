@@ -371,7 +371,11 @@ struct TwitchCreatorPage: View {
                     lastBroadcast(profile)
                         .padding(.horizontal, Layout.screenPadding)
                 } else if let errorText {
-                    ContentUnavailableView("Couldn't Load", systemImage: "wifi.exclamationmark", description: Text(errorText))
+                    ContentUnavailableView {
+                        PupLabel(title: "Couldn't Load", page: .error)
+                    } description: {
+                        Text(errorText)
+                    }
                 } else {
                     ProgressView()
                         .frame(maxWidth: .infinity)
@@ -539,7 +543,9 @@ private struct TwitchShelf: View {
                     }
                 }
                 .padding(.horizontal, Layout.screenPadding)
+                .markRoom()
             }
+            .takesBackMarkRoom()
         }
     }
 }

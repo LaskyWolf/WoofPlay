@@ -816,6 +816,7 @@ private struct JumpBackInCard: View {
                     .deArrowMark(main.video.videoId, size: 26)
                     .clipShape(.rect(cornerRadius: Layout.tileRadius))
                     .videoZoomSource(main.video.videoId)
+                    .coverMarks(main.video.videoId)
                     .frame(width: thumbWidth)
                 VStack(alignment: .leading, spacing: Layout.cardSpacing) {
                     VideoTitle(video: main.video)
@@ -876,21 +877,28 @@ private struct LiveNowSection: View {
     let streams: [(channel: TwitchChannel, isSuggested: Bool)]
     @Environment(Router.self) private var router
 
+    /// How far each place in the row leans, in degrees. They look random, but a place always leans the same way,
+    /// so faces don't jump when the row redraws. The first two lean apart, so even a short row goes both ways.
+    private static let tilts: [(face: Double, label: Double)] = [(-7, 5), (4, -9), (9, 3), (-3, 8), (6, -5), (-10, -4), (3, 7)]
+
     var body: some View {
         if !streams.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 SectionTitle(title: "Live Now")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: Layout.menuRowSpacing) {
-                        ForEach(streams, id: \.channel.id) { stream in
-                            Button { router.play(stream.channel.video) } label: { LiveFace(channel: stream.channel, isSuggested: stream.isSuggested) }
+                        ForEach(Array(streams.enumerated()), id: \.element.channel.id) { index, stream in
+                            let tilt = Self.tilts[index % Self.tilts.count]
+                            Button { router.play(stream.channel.video) } label: {
+                                LiveFace(channel: stream.channel, isSuggested: stream.isSuggested, faceTilt: tilt.face, labelTilt: tilt.label)
+                            }
                                 .buttonStyle(ZoomPressStyle(scale: 0.96))
                                 .accessibilityLabel("Watch \(stream.channel.name) live, \(stream.channel.game)")
                                 .accessibilityHint(stream.isSuggested ? "Suggested, not followed" : "")
                         }
                     }
-                    // Room for the ring and the LIVE label, which sit outside each picture.
-                    .padding(.vertical, Layout.cardSpacing)
+                    // Room for the tilted LIVE labels and the shadows.
+                    .padding(.vertical, Layout.chipSpacing)
                 }
                 .contentMargins(.horizontal, Layout.screenPadding, for: .scrollContent)
             }
@@ -899,35 +907,41 @@ private struct LiveNowSection: View {
     }
 }
 
-/// A live streamer's face, ringed in the colour of its LIVE tag on cards.
+/// A live streamer's face as a sticker, with a LIVE sticker across the bottom.
 private struct LiveFace: View {
     let channel: TwitchChannel
-    /// From a channel you don't follow: white instead of red, like its card's LIVE badge.
-    var isSuggested = false
+    /// From a channel you don't follow: white instead of red, like its card's LIVE sticker.
+    let isSuggested: Bool
+    let faceTilt: Double
+    let labelTilt: Double
     private static let size: CGFloat = 56
-    private static let ringGap: CGFloat = 3
-
-    private var mark: Color { isSuggested ? .white : .red }
+    private static let edge: CGFloat = 4
 
     var body: some View {
-        VStack(spacing: Layout.chipSpacing + 2) {
+        VStack(spacing: Layout.rowSpacing) {
             CachedImage(url: channel.avatar, maxPixels: 168)
                 .frame(width: Self.size, height: Self.size)
                 .clipShape(.circle)
-                .padding(Self.ringGap)
-                .overlay(Circle().stroke(mark, lineWidth: 2))
+                .padding(Self.edge)
+                .background(.white, in: .circle)
+                .stickerShadow()
+                .rotationEffect(.degrees(faceTilt))
                 .overlay(alignment: .bottom) {
-                    Text("LIVE")
-                        .font(.caption2.weight(.heavy))
-                        .foregroundStyle(isSuggested ? .black : .white)
-                        .padding(.horizontal, Layout.cardSpacing + 1)
-                        .background(mark, in: .rect(cornerRadius: Layout.rowPadding, style: .continuous))
-                        .offset(y: Layout.rowPadding)
+                    StickerLabel(
+                        text: "LIVE",
+                        fill: isSuggested ? .white : VideoStatus.liveRed,
+                        ink: isSuggested ? .black : .white,
+                        size: 12,
+                        style: .caption2
+                    )
+                    .fixedSize()
+                    .rotationEffect(.degrees(labelTilt))
+                    .offset(y: Layout.chipSpacing)
                 }
             Text(channel.name)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
-                .frame(width: Self.size + Self.ringGap * 2)
+                .frame(width: Self.size + Self.edge * 2)
         }
     }
 }
@@ -1251,7 +1265,7 @@ struct FeedContent<Header: View>: View {
         } else {
             ContentUnavailableView {
                 if model.errorText != nil {
-                    Label("Couldn't Load", systemImage: "exclamationmark.triangle")
+                    PupLabel(title: "Couldn't Load", page: .error)
                 } else if model.isSearch {
                     Label("No Results", systemImage: "magnifyingglass")
                 } else {
@@ -1403,22 +1417,21 @@ struct VideoRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onPlay) {
-                Thumbnail(url: video.thumbnailURL, videoId: video.videoId, isShort: video.isShort, showsDownload: false)
+                Thumbnail(url: video.thumbnailURL, videoId: video.videoId, isShort: video.isShort)
                     .overlay { WatchProgressLine(video: video, extras: extras) }
-                    // The title makes room for the length in the same corner. The status hangs under the picture.
+                    // The title makes room for the length in the same corner.
                     .overlay(alignment: .bottomLeading) {
                         HStack(alignment: .bottom, spacing: 0) {
                             CoverTitle(video: video, leading: textInset)
                             Spacer(minLength: 0)
-                            if !hasAvatar { StatusBadge(video: video, extras: extras) }
                             VideoBadge(video: video, extras: extras)
-                            DownloadedBadge(videoId: video.videoId)
                         }
                     }
                     .deArrowMark(video.videoId)
                     .clipShape(.rect(cornerRadius: Layout.tileRadius))
                     .notched(isOn: hasAvatar)
                     .videoZoomSource(video.videoId)
+                    .coverMarks(video.videoId, status: VideoStatus(video: video, extras: extras), isCompact: isNarrow)
             }
             .buttonStyle(ZoomPressStyle(scale: 0.98))
             .notchAvatar { avatar }
@@ -1465,7 +1478,6 @@ struct VideoRow: View {
                 }
             } label: {
                 AvatarStack(urls: extras.collaborators.map(\.avatar), size: CoverNotch.size)
-                    .statusRing(status, ringed: false)
                     .contentShape(.rect)
             }
             .accessibilityLabel("Creators")
@@ -1474,22 +1486,23 @@ struct VideoRow: View {
                 Button {
                     router.openChannel(id)
                 } label: {
-                    Avatar(url: url, size: CoverNotch.size).statusRing(status)
+                    Avatar(url: url, size: CoverNotch.size)
                 }
                 .buttonStyle(ZoomPressStyle())
                 .accessibilityLabel("Open \(video.channelTitle ?? "Channel")")
             } else {
-                Avatar(url: url, size: CoverNotch.size).statusRing(status)
+                Avatar(url: url, size: CoverNotch.size)
             }
         }
     }
-
-    private var status: VideoStatus? { VideoStatus(video: video, extras: extras) }
 }
 
 /// LIVE, UPCOMING, or New for a video from a channel you follow, published under a day ago and not started yet.
 /// Red for a live channel you follow, white for one you don't, green for New.
 struct VideoStatus {
+    /// Dark enough for white text on it.
+    static let liveRed = Color(hex: 0xd70015)
+
     let text: String
     let fill: Color
     let ink: Color
@@ -1502,15 +1515,15 @@ struct VideoStatus {
             : video.channelId.map { ids.contains($0) } == true || extras.collaborators.contains { ids.contains($0.channelId) }
         if video.isLive {
             text = "LIVE"
-            fill = isFollowed ? Color.red : Color.white
+            fill = isFollowed ? Self.liveRed : Color.white
             ink = isFollowed ? Color.white : Color.black
         } else if extras.isUpcoming {
             text = "UPCOMING"
-            fill = Color.black.opacity(0.78)
+            fill = Color(hex: 0x1c1c1e)
             ink = Color.white
         } else if video.isRecent, isFollowed, extras.progress == nil, WatchPositions.progress(of: video) == nil {
             text = "New"
-            fill = Color.green
+            fill = Color(hex: 0x30d158)
             ink = Color.black
         } else {
             return nil
@@ -1518,48 +1531,63 @@ struct VideoStatus {
     }
 }
 
-/// The status on the cover, for rows without a channel picture to hang it under.
-struct StatusBadge: View {
-    let video: YouTubeVideo
-    let extras: VideoExtras
-    var isCompact = false
+/// The video's stickers on its cover's top corners: the status on the left and Downloaded on the right.
+private struct CoverMarks: View {
+    let videoId: String
+    let status: VideoStatus?
+    let isCompact: Bool
+    let hasRowAvatar: Bool
+    @AppStorage(DeArrow.enabledKey) private var isDeArrowOn = false
+
+    /// How far they hang over the edge. A card's long-press copy stops 6 points out, so any more would be cut off there.
+    private static let overhang: CGFloat = 5
+    private static let tilt = -6.0
+    /// DeArrow's corner button is under the status, so the status moves past it.
+    private static let deArrowRoom: CGFloat = 40
+
+    private var leading: CGFloat { isDeArrowOn && !Twitch.isTwitch(videoId) ? Self.deArrowRoom : -Self.overhang }
 
     var body: some View {
-        if let status = VideoStatus(video: video, extras: extras) {
-            Text(status.text)
-                .font((isCompact ? Font.caption2 : Font.caption).weight(.bold))
-                .foregroundStyle(status.ink)
-                .padding(.horizontal, isCompact ? Layout.cardSpacing : Layout.rowPadding)
-                .padding(.vertical, 2)
-                .background(status.fill, in: .rect(cornerRadius: Layout.rowPadding, style: .continuous))
-                .padding(isCompact ? Layout.cardSpacing : Layout.rowPadding)
-                .allowsHitTesting(false)
+        HStack(alignment: .top, spacing: 0) {
+            if let status {
+                StickerLabel(
+                    text: status.text,
+                    fill: status.fill,
+                    ink: status.ink,
+                    size: isCompact ? 11 : 14,
+                    style: isCompact ? .caption2 : .caption
+                )
+                .fixedSize()
+                .rotationEffect(.degrees(Self.tilt))
+            }
+            // A channel picture on the cover's right edge leaves that corner no room, so both go on the left.
+            if !hasRowAvatar { Spacer(minLength: 0) }
+            DownloadedBadge(videoId: videoId, isCompact: isCompact)
+            if hasRowAvatar { Spacer(minLength: 0) }
         }
+        .padding(.leading, leading)
+        .padding([.top, .trailing], -Self.overhang)
+        .allowsHitTesting(false)
     }
 }
 
 extension View {
-    /// A ring round a channel's picture and its status in a tag under it, as on Twitch.
-    /// `ringed` is off for a group of pictures, which isn't round.
-    func statusRing(_ status: VideoStatus?, ringed: Bool = true) -> some View {
-        overlay {
-            if let status, ringed {
-                Circle().stroke(status.fill, lineWidth: CoverNotch.gap - 1).padding(-(CoverNotch.gap - 1) / 2)
-            }
+    /// Goes after the cover's corners and notch are cut, or they'd cut the stickers too.
+    /// In a sideways row, also use `markRoom` and `takesBackMarkRoom`.
+    func coverMarks(_ videoId: String, status: VideoStatus? = nil, isCompact: Bool = false, hasRowAvatar: Bool = false) -> some View {
+        overlay(alignment: .top) {
+            CoverMarks(videoId: videoId, status: status, isCompact: isCompact, hasRowAvatar: hasRowAvatar)
         }
-        .overlay(alignment: .bottom) {
-            if let status {
-                Text(status.text)
-                    .font(.system(size: 9, weight: .heavy))
-                    .foregroundStyle(status.ink)
-                    .padding(.horizontal, Layout.cardSpacing)
-                    .padding(.vertical, 1)
-                    .background(status.fill, in: .rect(cornerRadius: Layout.cardSpacing, style: .continuous))
-                    .offset(y: Layout.rowPadding)
-                    .fixedSize()
-                    .allowsHitTesting(false)
-            }
-        }
+    }
+
+    /// Goes on a sideways row's cards: a scroll view cuts off what's above its top edge, stickers included.
+    func markRoom() -> some View {
+        padding(.top, Layout.markRoom)
+    }
+
+    /// Goes on the scroll view round that row, so the cards stay where they'd be without the room.
+    func takesBackMarkRoom() -> some View {
+        padding(.top, -Layout.markRoom)
     }
 }
 
@@ -1708,14 +1736,12 @@ struct WatchProgressLine: View {
 /// It's centered on that edge, so rows with it put the duration in the bottom-left corner.
 struct RowAvatar: View {
     let url: String?
-    var status: VideoStatus?
 
     static let size = Layout.avatarSmall
     static let overlap = size / 2 + Layout.rowSpacing
 
     var body: some View {
         Avatar(url: url, size: Self.size)
-            .statusRing(status)
             .padding(.leading, -Self.overlap)
     }
 }
@@ -1806,21 +1832,16 @@ struct CompactVideoRow: View {
                 .frame(width: Layout.videoSmall, height: Layout.videoSmall / Layout.videoAspect)
                 .overlay { WatchProgressLine(video: video, extras: extras) }
                 .deArrowMark(video.videoId, size: 24)
-                .overlay(alignment: .topTrailing) {
-                    if !showsAvatar { StatusBadge(video: video, extras: extras, isCompact: true) }
-                }
-                // The channel's picture takes the right edge, so these move to the bottom left.
+                // The channel's picture takes the right edge, so this moves to the bottom left.
                 .overlay(alignment: showsAvatar ? .bottomLeading : .bottomTrailing) {
-                    HStack(alignment: .bottom, spacing: 0) {
-                        VideoBadge(video: video, extras: extras, isCompact: true)
-                        DownloadedBadge(videoId: video.videoId, isCompact: true)
-                    }
+                    VideoBadge(video: video, extras: extras, isCompact: true)
                 }
                 .clipShape(.rect(cornerRadius: Layout.cardRadius, style: .continuous))
                 .notched(.trailing, isOn: showsAvatar)
                 .videoZoomSource(video.videoId)
+                .coverMarks(video.videoId, status: VideoStatus(video: video, extras: extras), isCompact: true, hasRowAvatar: showsAvatar)
             if showsAvatar {
-                RowAvatar(url: avatar ?? video.channelAvatarURL, status: VideoStatus(video: video, extras: extras))
+                RowAvatar(url: avatar ?? video.channelAvatarURL)
                     .padding(.trailing, -Layout.rowSpacing / 2)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -2044,16 +2065,12 @@ struct Thumbnail: View {
     let videoId: String
     var isShort = false
     var aspect = Layout.videoAspect
-    var showsDownload = true
     var maxPixels = ImageStore.feedPixels
 
     var body: some View {
         Color(.secondarySystemFill)
             .aspectRatio(aspect, contentMode: .fit)
             .overlay { VideoCoverImage(url: url, videoId: videoId, isShort: isShort, maxPixels: maxPixels) }
-            .overlay(alignment: .bottomTrailing) {
-                if showsDownload { DownloadedBadge(videoId: videoId) }
-            }
             .clipShape(.rect(cornerRadius: Layout.tileRadius))
     }
 }
@@ -2132,7 +2149,9 @@ private struct ShortsShelf: View {
                         cards(width: Layout.shortMedium)
                     }
                     .padding(.horizontal, Layout.screenPadding)
+                    .markRoom()
                 }
+                .takesBackMarkRoom()
             }
         }
         .padding(.bottom, Layout.sectionGap)
@@ -2162,19 +2181,15 @@ private struct ShortCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Thumbnail(url: video.thumbnailURL, videoId: video.videoId, isShort: true, aspect: Layout.shortAspect, showsDownload: false, maxPixels: Self.coverPixels)
-                // The title makes room for the badge in the same corner.
+            Thumbnail(url: video.thumbnailURL, videoId: video.videoId, isShort: true, aspect: Layout.shortAspect, maxPixels: Self.coverPixels)
                 .overlay(alignment: .bottomLeading) {
-                    HStack(alignment: .bottom, spacing: 0) {
-                        CoverTitle(video: video, font: .caption.weight(.semibold))
-                        Spacer(minLength: 0)
-                        DownloadedBadge(videoId: video.videoId)
-                    }
+                    CoverTitle(video: video, font: .caption.weight(.semibold))
                 }
                 .deArrowMark(video.videoId, size: 26)
                 .clipShape(.rect(cornerRadius: Layout.tileRadius))
                 .notched()
                 .videoZoomSource(video.videoId)
+                .coverMarks(video.videoId)
                 .notchAvatar { Avatar(url: avatar ?? video.channelAvatarURL, size: CoverNotch.size) }
             VStack(alignment: .leading, spacing: 0) {
                 if let channel = video.channelTitle {
@@ -2374,12 +2389,12 @@ private struct NewVideoRibbon: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VideoCover(video: video, maxPixels: 450)
-                .downloadBadge(video.videoId)
                 .frame(width: Self.size.width - Self.margin * 2, height: (Self.size.width - Self.margin * 2) / Layout.videoAspect)
                 .deArrowMark(video.videoId, size: 26)
                 .clipShape(.rect(cornerRadius: Self.radius - Self.margin, style: .continuous))
                 .notched(isOn: video.channelAvatarURL != nil)
                 .videoZoomSource(video.videoId)
+                .coverMarks(video.videoId)
                 .notchAvatar { avatar }
                 .zIndex(1)
             Text(facts)
@@ -2555,7 +2570,9 @@ private struct VideoShelf: View {
                     }
                 }
                 .padding(.horizontal, Layout.screenPadding)
+                .markRoom()
             }
+            .takesBackMarkRoom()
         }
         .padding(.vertical, Layout.rowSpacing)
     }

@@ -16,7 +16,6 @@ struct LibraryView: View {
     /// Followed on Twitch; the ones whose YouTube channel is already here are left out.
     @State private var twitchFollows: [TwitchFollow] = []
     @State private var history = FeedModel()
-    @State private var liked = FeedModel()
     /// Coming back from a pushed page or another tab shows what's already here.
     @State private var lastLoad = Date.distantPast
     private static let reloadAfter: TimeInterval = 60
@@ -58,7 +57,7 @@ struct LibraryView: View {
                     // Like Music on iPad: the sections in a list, the picked one beside it.
                     HStack(alignment: .top, spacing: Layout.screenPadding) {
                         ScrollView { sidebar }
-                            // The tiles' coloured shadows reach past the column.
+                            // The stickers' shadows reach past the column.
                             .scrollClipDisabled()
                             .scrollIndicators(.hidden)
                             .frame(width: Self.sidebarWidth)
@@ -148,16 +147,12 @@ struct LibraryView: View {
 
     private func load() async {
         async let historyLoad: Void = history.load(.browse(YouTubeFeeds.history))
-        async let likedLoad: Void = liked.load(.browse(YouTubeFeeds.playlistBrowseId(YouTubeFeeds.likedVideosPlaylistId)))
         async let laterLoad: Void = watchLater.load(.browse(YouTubeFeeds.playlistBrowseId(YouTubeFeeds.watchLaterPlaylistId)))
         async let channelsLoad: Void = subscriptions.load()
         async let followsLoad = (try? await TwitchAccount.shared.followed()) ?? []
         await loadPlaylists()
-        _ = await (historyLoad, likedLoad, laterLoad, channelsLoad)
+        _ = await (historyLoad, laterLoad, channelsLoad)
         twitchFollows = await followsLoad
-        if liked.videos.isEmpty {
-            await liked.load(.browse(YouTubeFeeds.playlistBrowseId(YouTubeFeeds.likedVideosPlaylistId)))
-        }
     }
 
     private func loadPlaylists() async {
@@ -182,17 +177,17 @@ struct LibraryView: View {
                 ZoomLink(wholeLabel: true) {
                     PlaylistPage(title: "Liked Videos", playlistId: YouTubeFeeds.likedVideosPlaylistId)
                 } label: {
-                    ShortcutTile(title: "Liked Videos", subtitle: "Synced", icon: "hand.thumbsup.fill", tint: .lime, covers: likedCovers, isWide: true)
+                    ShortcutTile(kind: .liked, subtitle: "Synced", isWide: true)
                 }
                 ZoomLink(wholeLabel: true) {
                     PlaylistPage(title: "Watch Later", playlistId: YouTubeFeeds.watchLaterPlaylistId)
                 } label: {
-                    ShortcutTile(title: "Watch Later", subtitle: countText(watchLater), icon: "clock.fill", tint: .yellow, covers: covers(watchLater.videos), isWide: true)
+                    ShortcutTile(kind: .watchLater, subtitle: countText(watchLater), isWide: true)
                 }
                 ZoomLink(wholeLabel: true) {
                     DownloadsView()
                 } label: {
-                    ShortcutTile(title: "Downloads", subtitle: downloadsSubtitle, icon: "arrow.down.circle.fill", tint: .violet, covers: covers(downloads.items.map(\.video)), isWide: true)
+                    ShortcutTile(kind: .downloads, subtitle: downloadsSubtitle, isWide: true)
                 }
                 .contextMenu {
                     Button("Add Files…", systemImage: "folder.badge.plus") { FilePicker.shared.present() }
@@ -240,17 +235,17 @@ struct LibraryView: View {
             ZoomLink(wholeLabel: true) {
                 PlaylistPage(title: "Liked Videos", playlistId: YouTubeFeeds.likedVideosPlaylistId)
             } label: {
-                ShortcutTile(title: "Liked Videos", subtitle: "Synced", icon: "hand.thumbsup.fill", tint: .lime, covers: likedCovers)
+                ShortcutTile(kind: .liked, subtitle: "Synced")
             }
             ZoomLink(wholeLabel: true) {
                 PlaylistPage(title: "Watch Later", playlistId: YouTubeFeeds.watchLaterPlaylistId)
             } label: {
-                ShortcutTile(title: "Watch Later", subtitle: countText(watchLater), icon: "clock.fill", tint: .yellow, covers: covers(watchLater.videos))
+                ShortcutTile(kind: .watchLater, subtitle: countText(watchLater))
             }
             ZoomLink(wholeLabel: true) {
                 DownloadsView()
             } label: {
-                ShortcutTile(title: "Downloads", subtitle: downloadsSubtitle, icon: "arrow.down.circle.fill", tint: .violet, covers: covers(downloads.items.map(\.video)))
+                ShortcutTile(kind: .downloads, subtitle: downloadsSubtitle)
             }
             .contextMenu {
                 Button("Add Files…", systemImage: "folder.badge.plus") { FilePicker.shared.present() }
@@ -267,23 +262,6 @@ struct LibraryView: View {
         if downloads.importing > 0 { return "Adding files…" }
         let count = downloads.items.count
         return count == 0 ? "Offline" : "\(count) \(count == 1 ? "video" : "videos")"
-    }
-
-    /// Built from the video's id, because YouTube sends some list entries with an unusable picture.
-    /// A file added from the phone counts once its picture has been made.
-    private func covers(_ videos: [YouTubeVideo]) -> [String] {
-        videos.lazy
-            .filter { !$0.videoId.hasPrefix(DownloadStore.localPrefix) || FileManager.default.fileExists(atPath: DownloadStore.coverFile(of: $0.videoId).path) }
-            .prefix(2)
-            .map { YouTubeVideo.cover(of: $0.videoId) }
-    }
-
-    /// The hidden Liked Videos playlist has a cover of its own, for when its videos don't load.
-    private var likedCovers: [String] {
-        let loaded = covers(liked.videos)
-        guard loaded.isEmpty else { return loaded }
-        let playlist = playlists.first { $0.playlistId == YouTubeFeeds.likedVideosPlaylistId || $0.playlistId == "VL" + YouTubeFeeds.likedVideosPlaylistId }
-        return [playlist?.thumbnailURL].compactMap { $0 }
     }
 
     /// YouTube sends a page at a time, so a long list shows the first page and a plus.
@@ -526,111 +504,92 @@ enum LibraryPlaylists {
     }
 }
 
-extension Color {
-    static let lime = Color(red: 0.48, green: 0.74, blue: 0.08)
-    static let violet = Color(red: 0.55, green: 0.36, blue: 0.96)
-}
-
-/// Woof Music's shortcut tile: two fanned covers over a large symbol the corner crops.
+/// A Library shortcut: a big sticker, with its name on a label across the bottom.
 struct ShortcutTile: View {
-    let title: String
+    enum Kind {
+        case liked, watchLater, downloads
+    }
+
+    let kind: Kind
     let subtitle: String?
-    let icon: String
-    let tint: Color
-    let covers: [String]
-    /// Landscape's sidebar: one short row, the text on the left and the covers on the right.
+    /// Landscape's short row, with the name beside the sticker.
     var isWide = false
 
-    private static let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-    private static let height: CGFloat = 116
-    private static let wideHeight: CGFloat = 58
-    private static let coverWidth: CGFloat = 56
-    private static let fanShift: CGFloat = 24
+    private static let size: CGFloat = 112
+    private static let wideSize: CGFloat = 64
+    /// How much of the sticker the label covers.
+    private static let overlap: CGFloat = 16
+
+    private var title: String {
+        switch kind {
+        case .liked: "Liked Videos"
+        case .watchLater: "Watch Later"
+        case .downloads: "Downloads"
+        }
+    }
+
+    private var art: StickerArt {
+        switch kind {
+        case .liked: .like
+        case .watchLater: .clock
+        case .downloads: .download
+        }
+    }
+
+    /// In degrees. The name leans half as far the other way.
+    private var tilt: Double {
+        switch kind {
+        case .liked: -6
+        case .watchLater: 5
+        case .downloads: -4
+        }
+    }
 
     var body: some View {
         Group {
             if isWide {
-                HStack(spacing: Layout.chipSpacing) {
-                    labels
-                    fannedCovers
-                        // The front cover sits this far right of the back one, past the ZStack's own width.
-                        .frame(width: Self.coverWidth + Self.fanShift, alignment: .leading)
-                        .accessibilityHidden(true)
+                HStack(spacing: 0) {
+                    sticker.frame(width: Self.wideSize, height: Self.wideSize)
+                    VStack(alignment: .leading, spacing: Layout.cardSpacing) {
+                        name
+                        count
+                    }
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, Layout.rowSpacing)
-                .frame(height: Self.wideHeight)
             } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    fannedCovers
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .accessibilityHidden(true)
-                    labels
+                VStack(spacing: 0) {
+                    sticker
+                        .aspectRatio(1, contentMode: .fit)
+                        .frame(maxWidth: Self.size)
+                    name.padding(.top, -Self.overlap)
+                    count.padding(.top, Layout.cardSpacing)
                 }
-                .padding(10)
-                .frame(height: Self.height)
             }
         }
         .frame(maxWidth: .infinity)
-        .background {
-            LinearGradient(colors: [tint, tint.mix(with: .black, by: 0.3)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                .overlay {
-                    LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .top, endPoint: .center)
-                }
-                // An overlay, so the icon can't make the background taller than the tile.
-                .overlay(alignment: .trailing) {
-                    Image(systemName: icon)
-                        .font(.system(size: isWide ? 48 : 66, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.3))
-                        .rotationEffect(.degrees(-18))
-                        .offset(x: isWide ? 12 : 19, y: isWide ? 6 : 9)
-                }
-                .clipShape(Self.shape)
-            .shadow(color: tint.opacity(0.4), radius: 6, y: 4)
-            .accessibilityHidden(true)
-        }
-        .contentShape(Self.shape)
+        .contentShape([.interaction, .contextMenuPreview], .rect(cornerRadius: Layout.tileRadius, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
-    private var labels: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(title)
-                .font(.subheadline.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if let subtitle {
-                Text(subtitle)
-                    .font(.caption2.weight(.semibold))
-                    .opacity(0.85)
-                    .lineLimit(1)
-            }
-        }
-        .foregroundStyle(.white)
-        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var sticker: some View {
+        Sticker(art: art)
+            .rotationEffect(.degrees(tilt))
+            .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private var fannedCovers: some View {
-        if let first = covers.first {
-            ZStack(alignment: .topLeading) {
-                if covers.count > 1 {
-                    cover(covers[1])
-                        .rotationEffect(.degrees(-8))
-                        .offset(x: 2, y: 8)
-                }
-                cover(first)
-                    .rotationEffect(.degrees(covers.count > 1 ? 6 : 0))
-                    .offset(x: covers.count > 1 ? Self.fanShift : 2, y: 2)
-            }
-        }
+    private var name: some View {
+        StickerLabel(text: title, size: 15, style: .subheadline)
+            .rotationEffect(.degrees(-tilt / 2))
     }
 
-    private func cover(_ url: String) -> some View {
-        CoverImage(url: url)
-            .frame(width: Self.coverWidth, height: 32)
-            .clipShape(.rect(cornerRadius: Layout.rowPadding, style: .continuous))
-            .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
+    /// Takes its line even with no text yet, so the three stickers stay level.
+    private var count: some View {
+        Text(subtitle ?? " ")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -712,7 +671,11 @@ struct PlaylistPage: View {
             }
             if rows.isEmpty, !model.isLoading {
                 ContentUnavailableView {
-                    Label(model.errorText == nil ? "No Videos" : "Couldn't Load", systemImage: "play.rectangle")
+                    if model.errorText == nil {
+                        Label("No Videos", systemImage: "play.rectangle")
+                    } else {
+                        PupLabel(title: "Couldn't Load", page: .error)
+                    }
                 } description: {
                     if let errorText = model.errorText { Text(errorText) }
                 }

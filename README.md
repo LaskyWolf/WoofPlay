@@ -51,6 +51,7 @@ Removing Twitch's ads breaks Twitch's Terms of Service.
 - Explore opens on the last saved page while the new one arrives.
 - Images are decoded at the size they are shown and held in a memory-limited cache.
 - A stream address is reused for 30 minutes, so reopening a video starts at once.
+- While the phone is locked, a playing video's picture stays ready, so it comes back at once when you unlock. This keeps downloading it. On cellular or a hotspot, only the sound downloads after the first minute.
 
 ## Privacy
 

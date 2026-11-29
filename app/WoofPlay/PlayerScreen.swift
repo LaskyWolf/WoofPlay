@@ -788,20 +788,23 @@ private struct BarSegments: Shape {
 private struct StoryboardPreview: View {
     let storyboard: Storyboard
     let seconds: Double
-    static let width: CGFloat = 160
+    let width: CGFloat
+
+    private static let radius: CGFloat = 10
 
     var body: some View {
         let frame = storyboard.frame(at: seconds)
-        let scale = Self.width / storyboard.frameSize.width
+        let scale = width / storyboard.frameSize.width
         let height = storyboard.frameSize.height * scale
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         CachedImage(url: frame.url?.absoluteString, maxPixels: nil)
-            .frame(width: Self.width * CGFloat(storyboard.columns), height: height * CGFloat(storyboard.rows))
-            .offset(x: -Self.width * CGFloat(frame.column), y: -height * CGFloat(frame.row))
-            .frame(width: Self.width, height: height, alignment: .topLeading)
-            .background(Color.black.opacity(0.4))
-        .frame(width: Self.width, height: height)
-        .clipShape(.rect(cornerRadius: Layout.cardRadius))
-        .allowsHitTesting(false)
+            .frame(width: width * CGFloat(storyboard.columns), height: height * CGFloat(storyboard.rows))
+            .offset(x: -width * CGFloat(frame.column), y: -height * CGFloat(frame.row))
+            .frame(width: width, height: height, alignment: .topLeading)
+            .background(Color.black)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.white, lineWidth: 2) }
+            .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
     }
 }
 
@@ -816,6 +819,9 @@ private struct PlayerProgress: View {
     let segments: [SponsorSegment]
     let onScrubbing: (Bool) -> Void
     private static let timeDrop: CGFloat = 5
+    private static let widePreview: CGFloat = 220
+    /// Fits the height of the video on the page, with the time under it.
+    private static let narrowPreview: CGFloat = 176
     @State private var position = 0.0
     @State private var isEditing = false
     @State private var barWidth: CGFloat = 0
@@ -863,6 +869,12 @@ private struct PlayerProgress: View {
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.5), radius: 3)
             .padding(.leading, Layout.chipSpacing)
+            .opacity(isEditing ? 0 : 1)
+            .animation(.easeOut(duration: 0.15), value: isEditing)
+            // In this row's place without taking up room, so the controls don't move while scrubbing.
+            .overlay(alignment: .bottom) {
+                if isEditing { preview(at: shownTime, chapter: chapter, segment: segment) }
+            }
 
             if !player.isLiveStream {
                 ProgressBar(
@@ -881,26 +893,42 @@ private struct PlayerProgress: View {
                 )
             }
         }
-        // Above the bar without taking up room, so the controls don't move while scrubbing.
-        // It follows the finger along the bar, as on YouTube, and stops at the edges.
-        .overlay(alignment: .top) {
-            if isEditing, let storyboard {
-                let half = StoryboardPreview.width / 2
-                let x = min(max(position * barWidth, half), max(barWidth - half, half)) - barWidth / 2
-                VStack(spacing: 4) {
-                    StoryboardPreview(storyboard: storyboard, seconds: position * total)
-                    Text((position * total).clockText)
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 3)
-                }
-                .alignmentGuide(.top) { $0[.bottom] }
-                .offset(x: x)
-                .allowsHitTesting(false)
-            }
-        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .sensoryFeedback(.selection, trigger: chapter?.start) { _, _ in isEditing }
+    }
+
+    /// The frame under the finger, and its time on a pill. It follows the finger along the bar and stops at the edges.
+    private func preview(at time: Double, chapter: Chapter?, segment: SponsorSegment?) -> some View {
+        let width = isFullscreen ? Self.widePreview : Self.narrowPreview
+        let half = width / 2
+        let x = min(max(position * barWidth, half), max(barWidth - half, half)) - barWidth / 2
+        return VStack(spacing: Layout.chipSpacing) {
+            if let storyboard {
+                StoryboardPreview(storyboard: storyboard, seconds: time, width: width)
+            }
+            HStack(spacing: Layout.rowPadding) {
+                if let segment {
+                    Circle().fill(segment.category.color).frame(width: 8, height: 8)
+                }
+                Text(time.clockText)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .fixedSize()
+                if let name = segment?.category.title ?? chapter?.title {
+                    Text(name).lineLimit(1)
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(.black.opacity(0.6), in: .capsule)
+            .frame(maxWidth: width)
+        }
+        .frame(width: width)
+        .fixedSize(horizontal: false, vertical: true)
+        .offset(x: x)
+        .allowsHitTesting(false)
     }
 
     /// The name of the current chapter. It lists all of them, replacing a row under the video.
@@ -1006,6 +1034,8 @@ private struct PlayerControls: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var seekHint: SeekHint?
     @State private var showsSpinner = false
+    /// The other controls hide while scrubbing, so nothing covers the preview.
+    @State private var isScrubbing = false
     /// Full screen's floating card. Outside full screen, the sleep timer and Watch Together open as sheets.
     @State private var panel: Panel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1078,7 +1108,9 @@ private struct PlayerControls: View {
                 ProgressView().tint(.white).controlSize(.large).allowsHitTesting(false)
             }
             if showsControls {
-                controls.transition(.opacity)
+                controls
+                    .transition(.opacity)
+                    .onDisappear { isScrubbing = false }
             }
             // Read with the size class, so it goes in the same frame the player leaves full screen.
             if let panel, isFullscreen {
@@ -1172,8 +1204,10 @@ private struct PlayerControls: View {
                 }
                 optionsMenu
             }
+            .opacity(isScrubbing ? 0 : 1)
             Spacer(minLength: 0)
             PlayerProgress(clock: player.clock, player: player, duration: player.duration, isFullscreen: isFullscreen, storyboard: router.storyboard, chapters: router.details?.chapters ?? [], segments: router.usesSponsorBlock ? router.sponsorSegments : []) { scrubbing in
+                withAnimation(.easeOut(duration: 0.15)) { isScrubbing = scrubbing }
                 if scrubbing {
                     hideTask?.cancel()
                 } else {
@@ -1183,7 +1217,7 @@ private struct PlayerControls: View {
         }
         // Centred on the whole video, not on the space between the top buttons and the bar.
         .overlay {
-            if !isStarting, !showsSpinner {
+            if !isStarting, !showsSpinner, !isScrubbing {
                 Button {
                     player.togglePause()
                 } label: {
@@ -1199,7 +1233,7 @@ private struct PlayerControls: View {
         }
         .padding(.horizontal, Layout.cardSpacing)
         .background(alignment: .top) {
-            if !isFullscreen {
+            if !isFullscreen, !isScrubbing {
                 closeHandle
             }
         }
@@ -1347,6 +1381,7 @@ private struct UpNextPanel: View {
     @State private var showsPlaylist = false
 
     private static let cardWidth = Layout.videoMedium
+    private static let labelWidth: CGFloat = 112
 
     /// What's left of the playlist, in order. Its next episode comes first in the row.
     private var playlist: [YouTubeVideo] { router.queue }
@@ -1378,6 +1413,7 @@ private struct UpNextPanel: View {
                                 }
                             }
                         }
+                        if !playlist.isEmpty && !videos.isEmpty { suggestionsLabel }
                         ForEach(videos, id: \.videoId) { video in
                             Button {
                                 router.play(video, expand: false)
@@ -1390,11 +1426,13 @@ private struct UpNextPanel: View {
                     }
                     .scrollTargetLayout()
                     .padding(.horizontal, 20)
+                    .markRoom()
                 }
                 .scrollIndicators(.hidden)
                 .scrollTargetBehavior(.viewAligned)
                 // A sideways scroll view would otherwise take all the height it's offered.
                 .fixedSize(horizontal: false, vertical: true)
+                .takesBackMarkRoom()
                 .padding(.top, Layout.chipSpacing)
                 .padding(.bottom, 16)
             }
@@ -1424,6 +1462,26 @@ private struct UpNextPanel: View {
         }
         .buttonStyle(ZoomPressStyle())
         .accessibilityLabel(showsPlaylist ? "Hide Playlist" : "Show \(playlist.count - 1) More from \(router.playlistTitle ?? "the Queue")")
+    }
+
+    /// Where the playlist ends and YouTube's suggestions start.
+    private var suggestionsLabel: some View {
+        VStack(spacing: Layout.cardSpacing) {
+            Image(systemName: "sparkles")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.tint)
+            Text("Suggested")
+                .font(.subheadline.weight(.bold))
+            Text(router.playlistTitle == nil ? "After the queue" : "After the playlist")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .frame(width: Self.labelWidth)
+        .frame(minHeight: Self.cardWidth / Layout.videoAspect)
+        .padding(.horizontal, Layout.chipSpacing)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     /// Woof Music's queue pills: brighter when on.
@@ -1457,16 +1515,15 @@ private struct UpNextPanel: View {
                     HStack(alignment: .bottom, spacing: 0) {
                         CoverTitle(video: video, font: .caption.weight(.semibold), leading: inset)
                         Spacer(minLength: 0)
-                        if !hasAvatar { StatusBadge(video: video, extras: VideoExtras(), isCompact: true) }
                         VideoBadge(video: video, extras: VideoExtras(), isCompact: true)
                     }
                 }
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
                 .notched(isOn: hasAvatar)
+                .coverMarks(video.videoId, status: VideoStatus(video: video, extras: VideoExtras()), isCompact: true)
                 .notchAvatar {
                     if hasAvatar {
                         Avatar(url: video.channelAvatarURL, size: CoverNotch.size)
-                            .statusRing(VideoStatus(video: video, extras: VideoExtras()))
                     }
                 }
             Text(video.channelTitle ?? "")

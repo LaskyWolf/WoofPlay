@@ -484,7 +484,7 @@ struct CommentsSheet: View {
                         .padding(.top, Layout.rowSpacing)
                 } else if model.didFailLoading {
                     ContentUnavailableView {
-                        Label("Couldn't Load", systemImage: "exclamationmark.triangle")
+                        PupLabel(title: "Couldn't Load", page: .error)
                     } actions: {
                         Button("Try Again") { Task { await model.load(token: token) } }
                             .buttonStyle(.bordered)

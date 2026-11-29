@@ -65,10 +65,12 @@ struct QuickPicksSection: View {
                         }
                     }
                     .scrollTargetLayout()
+                    .markRoom()
                 }
                 .contentMargins(.horizontal, Layout.screenPadding, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollPosition(id: $page)
+                .takesBackMarkRoom()
 
                 if pages.count > 1 {
                     HStack(spacing: Self.dotSize) {
@@ -111,43 +113,42 @@ private struct QuickPickCard: View {
     let video: YouTubeVideo
     let isPinned: Bool
     @Environment(Router.self) private var router
-    @EnvironmentObject private var settings: AppSettings
+
+    private static let pinSize: CGFloat = 36
 
     var body: some View {
         Button { router.openVideo(video) } label: {
-            Thumbnail(url: video.thumbnailURL, videoId: video.videoId, showsDownload: false)
+            Thumbnail(url: video.thumbnailURL, videoId: video.videoId)
                 .overlay(alignment: .bottom) {
-                    HStack(alignment: .bottom, spacing: 0) {
-                        VideoTitle(video: video)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, Layout.chipSpacing)
-                            .padding(.bottom, Layout.rowPadding)
-                        DownloadedBadge(videoId: video.videoId)
-                    }
-                    .padding(.top, Layout.rowSpacing * 2)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
-                }
-                .overlay(alignment: .topLeading) {
-                    if isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(settings.accentColor)
-                            .padding(Layout.rowPadding)
-                            .background(.black.opacity(0.55), in: .circle)
-                            .padding(Layout.rowPadding)
-                            .transition(.scale.combined(with: .opacity))
-                    }
+                    VideoTitle(video: video)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Layout.chipSpacing)
+                        .padding(.bottom, Layout.rowPadding)
+                        .padding(.top, Layout.rowSpacing * 2)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
                 }
                 .clipShape(.rect(cornerRadius: Layout.tileRadius))
                 .videoZoomSource(video.videoId)
+                .coverMarks(video.videoId)
+                .overlay(alignment: .topLeading) {
+                    if isPinned {
+                        Sticker(art: .pin)
+                            .frame(width: Self.pinSize, height: Self.pinSize)
+                            .rotationEffect(.degrees(-16))
+                            .offset(x: -Layout.rowPadding, y: -Layout.rowPadding)
+                            .allowsHitTesting(false)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
         }
         .buttonStyle(ZoomPressStyle())
         .accessibilityLabel(isPinned ? "\(video.title), pinned" : video.title)
         // Long press: the usual video menu, which also pins and unpins.
-        .videoMenu(video, background: nil)
+        // The clear background adds a margin to the lifted copy, so it keeps the stickers on its edge.
+        .videoMenu(video, background: AnyShapeStyle(Color.clear))
     }
 }

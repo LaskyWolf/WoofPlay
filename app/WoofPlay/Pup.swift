@@ -127,16 +127,17 @@ struct PupStance {
     }
 }
 
-/// Paints one part at a time: in its own colour, or in white and 2 units bigger all round for the sticker's edge.
+/// Paints one part at a time: in its own colour, or in white and `edge` / 2 bigger all round for the sticker's edge.
 struct PupBrush {
-    let context: GraphicsContext
-    var isEdge = false
+    static let pupEdge: CGFloat = 4
 
-    private static let edge: CGFloat = 4
+    var context: GraphicsContext
+    var isEdge = false
+    var edge = PupBrush.pupEdge
 
     func fill(_ path: Path, _ color: Color) {
         context.fill(path, with: .color(isEdge ? .white : color))
-        if isEdge { stroke(path, .white, width: Self.edge) }
+        if isEdge { stroke(path, .white, width: edge) }
     }
 
     func oval(_ x: CGFloat, _ y: CGFloat, _ radiusX: CGFloat, _ radiusY: CGFloat, _ color: Color) {
@@ -144,7 +145,7 @@ struct PupBrush {
     }
 
     func line(_ path: Path, _ color: Color, width: CGFloat) {
-        stroke(path, isEdge ? .white : color, width: isEdge ? width + Self.edge : width)
+        stroke(path, isEdge ? .white : color, width: isEdge ? width + edge : width)
     }
 
     /// The pup on its feet, 71 units down, facing right.
@@ -162,13 +163,13 @@ struct PupBrush {
     }
 
     /// The pup curled up asleep on the ground, 74 units down, from HowlStore's SleepyPup.qml. Breathing is up to the caller.
-    func drawAsleep() {
+    func drawAsleep(hasTag: Bool = true) {
         line(PupShape.curledTail, PupShape.body, width: 6.5)
         line(PupShape.curledBody, PupShape.body, width: 24)
         line(PupShape.curledLeg, PupShape.body, width: 9)
         turned(-20, around: CGPoint(x: 44, y: 61.5)).oval(44, 61.5, 7, 3.6, PupShape.cream)
         oval(104, 66.5, 7, 4, PupShape.cream)
-        moved(x: 86, y: 60).turned(10, around: .zero).draw(PupHead(eye: .shut))
+        moved(x: 86, y: 60).turned(10, around: .zero).draw(PupHead(eye: .shut, hasTag: hasTag))
     }
 
     /// Here (0, 0) is the neck.
@@ -192,8 +193,9 @@ struct PupBrush {
     }
 
     /// The head from the front, without its nose and mouth, so a tongue can go between them.
-    /// (0, 0) is the neck, and the middle of the face is 11 units above it. `earTurn` leans both ears outward, in degrees.
-    func drawFrontHead(eye: PupEye, earTurn: Double) {
+    /// (0, 0) is the neck, and the middle of the face is 11 units above it. `earTurn` leans both ears outward, in degrees,
+    /// and `faceDrop` lowers the eyes and muzzle.
+    func drawFrontHead(eye: PupEye, earTurn: Double, faceDrop: CGFloat = 0) {
         for half in [self, flipped()] {
             let ear = half.moved(x: -7.2, y: 1.4).turned(-9 - earTurn, around: CGPoint(x: 0.5, y: -15))
             ear.fill(PupShape.nearEar, PupShape.body)
@@ -204,9 +206,25 @@ struct PupBrush {
         line(PupShape.frontCollar, PupShape.red, width: 4)
         oval(0, 7.8, 2.6, 2.6, PupShape.gold)
         oval(0, -11, 15.5, 12.5, PupShape.body)
-        oval(0, -4.4, 9.5, 6.2, PupShape.cream)
-        draw(eye, at: -8.2)
-        draw(eye, at: 8.2)
+        let face = moved(x: 0, y: faceDrop)
+        face.oval(0, -4.4, 9.5, 6.2, PupShape.cream)
+        face.draw(eye, at: -8.2)
+        face.draw(eye, at: 8.2)
+    }
+
+    /// The whole head from the front: smiling, or frowning with its ears folded down.
+    func drawFrontFace(isSad: Bool) {
+        let drop: CGFloat = isSad ? 2.4 : 0
+        drawFrontHead(eye: .open, earTurn: isSad ? 64 : 0, faceDrop: drop)
+        let face = moved(x: 0, y: drop)
+        if isSad {
+            face.line(PupShape.frontFrown, PupShape.nose, width: 1.4)
+        } else {
+            face.fill(PupShape.frontOpenMouth, PupShape.mouth)
+            face.oval(0, 0.3, 2.2, 1.4, PupShape.tongue)
+            face.line(PupShape.frontMouth, PupShape.nose, width: 1.4)
+        }
+        face.oval(0, -8.7, 3.6, 2.6, PupShape.nose)
     }
 
     private func draw(_ eye: PupEye, at x: CGFloat) {
@@ -240,29 +258,29 @@ struct PupBrush {
     // These change a copy, so the parts drawn next stay where they are.
 
     func moved(x: CGFloat, y: CGFloat) -> PupBrush {
-        var copy = context
-        copy.translateBy(x: x, y: y)
-        return PupBrush(context: copy, isEdge: isEdge)
+        var copy = self
+        copy.context.translateBy(x: x, y: y)
+        return copy
     }
 
     func turned(_ degrees: Double, around joint: CGPoint) -> PupBrush {
-        var copy = context
-        copy.translateBy(x: joint.x, y: joint.y)
-        copy.rotate(by: .degrees(degrees))
-        copy.translateBy(x: -joint.x, y: -joint.y)
-        return PupBrush(context: copy, isEdge: isEdge)
+        var copy = self
+        copy.context.translateBy(x: joint.x, y: joint.y)
+        copy.context.rotate(by: .degrees(degrees))
+        copy.context.translateBy(x: -joint.x, y: -joint.y)
+        return copy
     }
 
     private func flipped() -> PupBrush {
-        var copy = context
-        copy.scaleBy(x: -1, y: 1)
-        return PupBrush(context: copy, isEdge: isEdge)
+        var copy = self
+        copy.context.scaleBy(x: -1, y: 1)
+        return copy
     }
 
     private func faded(_ opacity: Double) -> PupBrush {
-        var copy = context
-        copy.opacity = opacity
-        return PupBrush(context: copy, isEdge: isEdge)
+        var copy = self
+        copy.context.opacity = opacity
+        return copy
     }
 
     private func stroke(_ path: Path, _ color: Color, width: CGFloat) {
@@ -306,9 +324,11 @@ enum PupShape {
     static let frontMouth = path("M0-6.5L0-3.2M-5-3.2Q-2.6-0.6 0-3.2Q2.6-0.6 5-3.2")
     /// Everything below those two curves.
     static let belowFrontMouth = path("M-5-3.2Q-2.6-0.6 0-3.2Q2.6-0.6 5-3.2L5 15L-5 15Z")
+    static let frontOpenMouth = path("M-4-2.5Q0 6.5 4-2.5Z")
+    static let frontFrown = path("M-3.4-1Q0-4.4 3.4-1")
 
     /// Reads the only SVG commands these paths use: M, L, Q, C and Z. SwiftUI can't read SVG paths itself.
-    private static func path(_ commands: String) -> Path {
+    static func path(_ commands: String) -> Path {
         let scanner = Scanner(string: commands)
         var path = Path()
         func point() -> CGPoint {

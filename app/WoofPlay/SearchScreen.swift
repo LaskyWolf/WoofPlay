@@ -263,7 +263,7 @@ private struct SearchStart: View {
     @ViewBuilder
     private var recents: some View {
         if !SearchSettings.tracksHistory || history.entries.isEmpty {
-            ContentUnavailableView("Search YouTube", systemImage: "magnifyingglass")
+            ContentUnavailableView(label: { PupLabel(title: "Search YouTube", page: .search) })
                 .padding(.vertical, 48)
         } else {
             HStack {

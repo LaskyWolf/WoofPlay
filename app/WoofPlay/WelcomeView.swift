@@ -8,8 +8,8 @@ struct WelcomeView: View {
         case welcome, code, existing, signIn
     }
 
-    /// A run-through from Diagnostics, with a made-up code and pretend sign-ins.
-    /// It must never call Woof Cloud, or change the saved code, the accounts or the saved progress.
+    /// A run-through from Diagnostics. Its code is the real one, which it makes if there isn't one yet.
+    /// The rest is pretend: entering a code or signing in must not change the saved code, the accounts or the saved progress.
     let isTest: Bool
     let onFinish: () -> Void
 
@@ -35,14 +35,12 @@ struct WelcomeView: View {
     @State private var isAddingTwitch = false
     @State private var signInFailed = false
 
-    @State private var testCode: String?
     @State private var hasTestGoogle = false
     @State private var hasTestTwitch = false
 
     @AccessibilityFocusState private var isTitleFocused: Bool
 
     private static let isCodeDoneKey = "welcomeCodeDone"
-    private static let exampleCode = "W00F-DEM0-C0DE-2026"
     private static let testDelay = Duration.seconds(1)
     /// The back button's height, kept free above the text when it fills the screen.
     private static let topBar: CGFloat = 52
@@ -56,7 +54,7 @@ struct WelcomeView: View {
 
     private var step: Step { steps.last ?? .welcome }
     private var look: WelcomeLook { colorScheme == .dark ? .dark : .light }
-    private var code: String? { isTest ? testCode : SyncAccount.shared.code }
+    private var code: String? { SyncAccount.shared.code }
     private var isKept: Bool { isSaved || isCopied }
     private var hasGoogle: Bool { isTest ? hasTestGoogle : session.isSignedIn }
     private var hasTwitch: Bool { isTest ? hasTestTwitch : twitch.isSignedIn }
@@ -316,14 +314,7 @@ struct WelcomeView: View {
         makeError = nil
         defer { isMaking = false }
         do {
-            if isTest {
-                try? await Task.sleep(for: Self.testDelay)
-                // Airplane Mode shows the sad pup.
-                if Connectivity.shared.isOffline { throw SyncError.noAnswer }
-                testCode = Self.exampleCode
-            } else {
-                _ = try await SyncAccount.shared.makeCode()
-            }
+            _ = try await SyncAccount.shared.makeCode()
         } catch {
             makeError = error as? SyncError ?? .noAnswer
         }

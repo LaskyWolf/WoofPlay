@@ -35,6 +35,8 @@ enum Layout {
     static let shortMedium: CGFloat = 150
     static let videoAspect: CGFloat = 16 / 9
     static let shortAspect: CGFloat = 9 / 16
+    /// Room above a cover for its tilted stickers and their shadows.
+    static let markRoom: CGFloat = 12
     static let rowInsets = EdgeInsets(top: rowPadding * 2, leading: screenPadding, bottom: rowPadding * 2, trailing: screenPadding)
 }
 
