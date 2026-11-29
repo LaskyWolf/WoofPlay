@@ -489,7 +489,13 @@ struct ZoomLink<Destination: View, Label: View>: View {
 
     var body: some View {
         NavigationLink {
-            destination().navigationTransition(.zoom(sourceID: zoomLinkSource, in: space))
+            destination()
+                .background {
+                    NavigationBarKeeper()
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
+                }
+                .navigationTransition(.zoom(sourceID: zoomLinkSource, in: space))
         } label: {
             if wholeLabel {
                 label().matchedTransitionSource(id: zoomLinkSource, in: space)
@@ -501,6 +507,31 @@ struct ZoomLink<Destination: View, Label: View>: View {
 }
 
 private let zoomLinkSource = "open"
+
+/// Keeps the navigation bar on a page that zooms open. A drag near the top starts to close the page, so the tab
+/// under it gets ready to show and hides the bar. If the drag is cancelled, the bar can stay hidden.
+/// UIKit always says the page has appeared once that drag ends, so that's when this brings the bar back.
+private struct NavigationBarKeeper: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Keeper { Keeper() }
+
+    func updateUIViewController(_ keeper: Keeper, context: Context) {}
+
+    final class Keeper: UIViewController {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            // On the next turn, so it comes after the tab's own change.
+            DispatchQueue.main.async { [weak self] in self?.restoreBar() }
+        }
+
+        private func restoreBar() {
+            // Once a page starts to close, it's no longer on top. Its tab needs the bar hidden, so leave it.
+            guard let navigation = navigationController, navigation.isNavigationBarHidden,
+                  let page = navigation.topViewController, view.isDescendant(of: page.view) else { return }
+            navigation.setNavigationBarHidden(false, animated: !UIAccessibility.isReduceMotionEnabled)
+            FileLog.shared.append("navigation", "NOTICE", "brought back a hidden navigation bar")
+        }
+    }
+}
 
 extension EnvironmentValues {
     @Entry var zoomLinkSpace: Namespace.ID?
