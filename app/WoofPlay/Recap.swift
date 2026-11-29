@@ -510,6 +510,18 @@ enum Recap {
         return await offMain { BadgeTally.badges(of: combined(log: log, account: account)) }
     }
 
+    /// How many seconds each video was watched, by its ID, from the same history as the recaps.
+    static func watchTimes() async -> [String: Int] {
+        let storage = ProfileStorage.active
+        let log = await log(in: storage) ?? []
+        let account = await WatchLog.shared.account(in: storage).page.watches
+        return await offMain {
+            combined(log: log, account: account).reduce(into: [:]) { times, watch in
+                times[watch.videoId, default: 0] += watch.seconds
+            }
+        }
+    }
+
     static func hasHistory(in period: DateInterval) async -> Bool {
         if await hasSaved(in: period) { return true }
         await AccountHistory.shared.wait(for: period.start)

@@ -71,6 +71,7 @@ struct WoofPlayApp: App {
                 SyncAccount.selfCheck()
                 SyncBox.selfCheck()
                 Recap.selfCheck()
+                LikedSort.selfCheck()
                 await WatchLog.selfCheck()
                 #endif
             }

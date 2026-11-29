@@ -34,13 +34,14 @@
 - Live chat with Super Chats, Bits, subs and raids
 - Comments with replies, sorting, editing and reporting
 - Shorts, downloads, playlists, Watch Later and History
+- Liked Videos sorted by when you liked them, title, channel or how long you've watched them
 - Downloaded videos keep their description, chapters and channel for offline viewing
 - Your own video and audio files: long press Downloads in Library and choose Add Files
 - Torrents: share a magnet link to WoofPlay and its video and audio files land in Downloads
 - Offline mode: without a connection, Home shows your downloads and Signal Catch, a minigame where the pup catches Wi-Fi bars, while a sleeping pup takes the title
 - Woof Recap: your month as a story with a picture to share, on Home for the first week of the next month and always in Settings > Profile
 - 50 sticker badges for how you watch, such as Night Owl, Movie Night and Diamond Paw
-- Recap history and badges that sync between your devices, with a sync code
+- Recap history and badges that sync between your devices, with the sync code in Settings > Profile
 - Several Google accounts and a Twitch account
 - A welcome screen where the pup brings your sync code on its name tag
 - Watch Together, and playback on a TV

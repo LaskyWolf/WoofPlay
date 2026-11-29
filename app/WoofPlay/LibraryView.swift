@@ -527,6 +527,55 @@ struct ShortcutTile: View {
     }
 }
 
+/// Woof Music's orders for Liked Songs, with the channel in the artist's place.
+enum LikedSort: String, CaseIterable, Identifiable {
+    case recentlyAdded = "Recently Added"
+    case title = "Title"
+    case channel = "Channel"
+    case mostPlayed = "Most Played"
+
+    var id: Self { self }
+
+    /// `places` is YouTube's order, newest first, which also settles draws. `watchTimes` are in seconds.
+    func sorted(
+        _ rows: [(video: YouTubeVideo, extras: VideoExtras)], places: [String: Int], watchTimes: [String: Int]
+    ) -> [(video: YouTubeVideo, extras: VideoExtras)] {
+        rows.sorted { first, second in
+            let (a, b) = (first.video, second.video)
+            var order = ComparisonResult.orderedSame
+            switch self {
+            case .recentlyAdded:
+                break
+            case .title:
+                order = a.title.localizedStandardCompare(b.title)
+            case .channel:
+                order = (a.channelTitle ?? "").localizedStandardCompare(b.channelTitle ?? "")
+                if order == .orderedSame { order = a.title.localizedStandardCompare(b.title) }
+            case .mostPlayed:
+                let timeA = watchTimes[a.videoId] ?? 0
+                let timeB = watchTimes[b.videoId] ?? 0
+                if timeA != timeB { return timeA > timeB }
+            }
+            if order != .orderedSame { return order == .orderedAscending }
+            return (places[a.videoId] ?? Int.max) < (places[b.videoId] ?? Int.max)
+        }
+    }
+
+    static func selfCheck() {
+        let rows = [("a", "Zebra", "Beta"), ("b", "apple", "beta"), ("c", "Episode 10", "Alpha"), ("d", "Episode 2", "Alpha")].map {
+            (video: YouTubeVideo(videoId: $0.0, title: $0.1, channelTitle: $0.2), extras: VideoExtras())
+        }
+        let places = ["a": 0, "b": 1, "c": 2, "d": 3]
+        func ids(_ sort: LikedSort) -> String {
+            sort.sorted(rows.reversed(), places: places, watchTimes: ["b": 30, "d": 90]).map(\.video.videoId).joined()
+        }
+        assert(ids(.recentlyAdded) == "abcd")
+        assert(ids(.title) == "bdca")
+        assert(ids(.channel).hasPrefix("dc"))
+        assert(ids(.mostPlayed) == "dbac")
+    }
+}
+
 /// Woof Music's playlist page: header card over the blurred cover, then compact rows.
 /// Drag a row to move it, or select several to change them together.
 struct PlaylistPage: View {
@@ -542,6 +591,10 @@ struct PlaylistPage: View {
     @State private var isEditing = false
     @State private var pendingRemoval: YouTubeVideo?
     @State private var lastSave: Task<Void, Never>?
+    /// Liked Videos' order. The other playlists keep their own.
+    @State private var sort = LikedSort.recentlyAdded
+    /// Nil once the videos are in that order.
+    @State private var sortTask: Task<Void, Never>?
 
     private var shownTitle: String { newTitle ?? title }
     private var cover: String? { newCover ?? model.cover ?? videos.first?.thumbnailURL }
@@ -591,6 +644,7 @@ struct PlaylistPage: View {
             .task {
                 if model.items.isEmpty { await load() }
             }
+            .onChange(of: sort) { sortVideos() }
     }
 
     private var list: some View {
@@ -598,7 +652,12 @@ struct PlaylistPage: View {
         return List {
             // In landscape the header sits in its own column instead.
             if verticalSizeClass != .compact {
-                header.bareListRow()
+                header
+                    .padding(.bottom, isLiked ? Layout.chipSpacing : 0)
+                    .bareListRow()
+            }
+            if isLiked, !rows.isEmpty {
+                sortMenu.bareListRow()
             }
             if rows.isEmpty, model.isLoading {
                 LoadingRows(kind: .compact).bareListRow()
@@ -701,8 +760,43 @@ struct PlaylistPage: View {
         }
     }
 
+    private var sortMenu: some View {
+        HStack {
+            Spacer()
+            if sortTask != nil {
+                ProgressView()
+                    .accessibilityLabel("Sorting")
+            }
+            Picker("Sort", selection: $sort) {
+                ForEach(LikedSort.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.menu)
+        }
+        .padding(.horizontal, Layout.screenPadding)
+        .padding(.bottom, Layout.chipSpacing)
+    }
+
     private func load() async {
+        sortTask?.cancel()
         await model.load(.browse(YouTubeFeeds.playlistBrowseId(playlistId)))
+        // They arrive in YouTube's order again.
+        if isLiked { sortVideos() }
+    }
+
+    /// A new choice takes over from one still loading.
+    private func sortVideos() {
+        sortTask?.cancel()
+        let picked = sort
+        sortTask = Task {
+            let didSort = await model.sortRows(by: picked)
+            guard !Task.isCancelled else { return }
+            sortTask = nil
+            if !didSort {
+                // They're still in this order.
+                sort = .recentlyAdded
+                router.actionMessage = "Some of your liked videos didn’t load, so they can’t be sorted. Check your internet connection, then try again."
+            }
+        }
     }
 
     // MARK: Changes

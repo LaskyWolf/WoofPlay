@@ -82,6 +82,8 @@ final class FeedModel {
     private(set) var cover: String?
     private var isPlaylist = false
     private var isSubscriptions = false
+    /// Each video's place in YouTube's order, once `sortRows` has changed it.
+    @ObservationIgnored private var places: [String: Int] = [:]
     /// Home keeps asking for pages until this many rows are new to the person.
     private static let freshRowsWanted = 8
     private static let pagesToSkip = 3
@@ -173,6 +175,7 @@ final class FeedModel {
             }
             if !keepChips { chips = parsed.2 }
             nextToken = token
+            places = [:]
             page = FeedParser.arrangingShorts(page, keepsOrder: isPlaylist)
             if items.isEmpty {
                 withAnimation(.easeOut(duration: 0.25)) { items = page }
@@ -197,17 +200,14 @@ final class FeedModel {
         let tube = InnerTubeClient.woofplay
         // A page of Home can hold only seen videos, and an empty result would stop the scrolling.
         for _ in 0...Self.pagesToSkip {
+            // Kept until its page arrives, so one that fails or is overtaken by a refresh can be asked for again.
             guard let token = nextToken else { return }
-            nextToken = nil
             guard let json = try? await (nextQuery != nil
                 ? tube.search(query: nextQuery ?? "", continuation: token)
-                : tube.browse(continuation: token)) else {
-                if generation == loadGeneration { nextToken = token }
-                return
-            }
+                : tube.browse(continuation: token)) else { return }
+            let (page, next) = await offMain { (FeedParser.items(in: json), FeedParser.continuation(in: json)) }
             guard generation == loadGeneration else { return }
             let known = Set(items.map(\.id))
-            let (page, next) = await offMain { (FeedParser.items(in: json), FeedParser.continuation(in: json)) }
             let added = FeedParser.arrangingShorts(isHome ? SeenVideos.removing(from: page) : page, keepsOrder: isPlaylist)
                 .filter { !known.contains($0.id) && shows($0) }
             items += added
@@ -295,13 +295,35 @@ final class FeedModel {
         var rows = playlistRows
         rows.move(fromOffsets: source, toOffset: destination)
         guard to != from, let action = PlaylistActions.moveAction(for: to, in: rows.map(\.extras.setVideoId)) else { return nil }
-        // Anything that isn't a video keeps its place.
+        reorderRows(rows)
+        return action
+    }
+
+    /// Anything that isn't a video keeps its place.
+    private func reorderRows(_ rows: [(video: YouTubeVideo, extras: VideoExtras)]) {
         var next = rows.makeIterator()
         items = items.map { item in
             guard case .video = item, let row = next.next() else { return item }
             return .video(row.video, row.extras)
         }
-        return action
+    }
+
+    /// Sorts Liked Videos. YouTube only sends them newest first and a page at a time, so this gets every page first.
+    /// Returns false, and moves nothing, if a page didn't load.
+    // ponytail: when this list is playing, pages its queue doesn't have yet join it in the new order.
+    // Give the queue its own copy of the list if that matters.
+    func sortRows(by sort: LikedSort) async -> Bool {
+        if sort == .recentlyAdded, places.isEmpty { return true }
+        let watchTimes: [String: Int] = await (sort == .mostPlayed ? Recap.watchTimes() : [:])
+        // Nothing waits after this, so a refresh can't change the rows halfway.
+        await loadAll()
+        guard !Task.isCancelled, !hasMore else { return false }
+        let rows = playlistRows
+        if places.isEmpty {
+            places = Dictionary(zip(rows.map(\.video.videoId), rows.indices), uniquingKeysWith: { first, _ in first })
+        }
+        reorderRows(sort.sorted(rows, places: places, watchTimes: watchTimes))
+        return true
     }
 
     /// The largest size, which comes last. The address of one YouTube picked from a video has no "pl_c".
