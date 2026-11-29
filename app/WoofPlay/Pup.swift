@@ -192,7 +192,7 @@ struct PupBrush {
         if head.hasTag { oval(1, 4.5, 2.6, 2.6, PupShape.gold) }
     }
 
-    /// The head from the front, without its nose and mouth, so a tongue can go between them.
+    /// The head from the front, without its nose and mouth, so a tongue can go between them. It goes over `drawFrontCollar`.
     /// (0, 0) is the neck, and the middle of the face is 11 units above it. `earTurn` leans both ears outward, in degrees,
     /// and `faceDrop` lowers the eyes and muzzle.
     func drawFrontHead(eye: PupEye, earTurn: Double, faceDrop: CGFloat = 0) {
@@ -203,8 +203,6 @@ struct PupBrush {
             ear.line(PupShape.nearEar, PupShape.body, width: 1.4)
             ear.fill(PupShape.innerEar, PupShape.pink)
         }
-        line(PupShape.frontCollar, PupShape.red, width: 4)
-        oval(0, 7.8, 2.6, 2.6, PupShape.gold)
         oval(0, -11, 15.5, 12.5, PupShape.body)
         let face = moved(x: 0, y: faceDrop)
         face.oval(0, -4.4, 9.5, 6.2, PupShape.cream)
@@ -212,9 +210,31 @@ struct PupBrush {
         face.draw(eye, at: 8.2)
     }
 
-    /// The whole head from the front: smiling, or frowning with its ears folded down.
+    /// The neck and the collar, a ring all the way around it. The head hides the back.
+    /// It's apart from the head, so it stays around the neck when the head tilts.
+    func drawFrontCollar() {
+        fill(PupShape.frontCollar, PupShape.body)
+        line(PupShape.frontCollar, PupShape.red, width: 4)
+        oval(0, 7.8, 2.6, 2.6, PupShape.gold)
+    }
+
+    /// The standing body from the front, with its collar, which goes behind `drawFrontHead`.
+    /// (0, 0) is the neck too, and its feet are 38 units down.
+    /// The tail shows on the left, and `tail` turns it in behind the body, in degrees.
+    func drawFrontBody(tail: Double) {
+        turned(tail, around: CGPoint(x: -8, y: 21)).line(PupShape.frontTail, PupShape.body, width: 6.5)
+        let halves = [self, flipped()]
+        for half in halves { half.frontLeg(at: -12.5, isFar: true) }
+        fill(PupShape.frontTorso, PupShape.body)
+        for half in halves { half.frontLeg(at: -7, isFar: false) }
+        oval(0, 12, 7, 9, PupShape.cream)
+        drawFrontCollar()
+    }
+
+    /// The whole head from the front, with its collar: smiling, or frowning with its ears folded down.
     func drawFrontFace(isSad: Bool) {
         let drop: CGFloat = isSad ? 2.4 : 0
+        drawFrontCollar()
         drawFrontHead(eye: .open, earTurn: isSad ? 64 : 0, faceDrop: drop)
         let face = moved(x: 0, y: drop)
         if isSad {
@@ -243,6 +263,12 @@ struct PupBrush {
         let brush = turned(turn, around: CGPoint(x: x + 6.5, y: 49.4))
         brush.fill(Path(roundedRect: CGRect(x: x, y: 47, width: 8.5, height: 20), cornerRadius: 4.25), isFar ? PupShape.dark : PupShape.body)
         brush.oval(x + 6.5, 67.5, 6.5, 3.6, isFar ? PupShape.dark : PupShape.cream)
+    }
+
+    /// Here `x` is the middle of the leg.
+    private func frontLeg(at x: CGFloat, isFar: Bool) {
+        fill(Path(roundedRect: CGRect(x: x - 4.25, y: 14, width: 8.5, height: 20), cornerRadius: 4.25), isFar ? PupShape.dark : PupShape.body)
+        oval(x, 34.5, 5.6, 3.6, isFar ? PupShape.dark : PupShape.cream)
     }
 
     private func bentLeg(at x: CGFloat, isFar: Bool, turn: Double) {
@@ -319,7 +345,9 @@ enum PupShape {
     static let smilingEye = path("M-3 1.5Q0-2.5 3 1.5")
     static let dizzyEye = path("M-2.2-2.2L2.2 2.2M2.2-2.2L-2.2 2.2")
 
-    static let frontCollar = path("M-10.5-0.8Q0 8 10.5-0.8")
+    static let frontTail = path("M-8 21C-12 20-15.5 15-15.5 7")
+    static let frontTorso = path("M-9-2C-13 5-15 12-14.5 18C-14 24-9 26 0 26C9 26 14 24 14.5 18C15 12 13 5 9-2Z")
+    static let frontCollar = Path(ellipseIn: CGRect(x: -11.5, y: -7.6, width: 23, height: 11.2))
     /// A short line down from the nose, then a curve to each side.
     static let frontMouth = path("M0-6.5L0-3.2M-5-3.2Q-2.6-0.6 0-3.2Q2.6-0.6 5-3.2")
     /// Everything below those two curves.

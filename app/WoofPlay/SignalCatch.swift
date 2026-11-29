@@ -196,7 +196,7 @@ final class SignalCatchGame {
     private static let streakStep = 5
     private static let maxMultiplier = 3
     /// How long each ending plays before the result card.
-    private static let winTime = 3.0
+    private static let winTime = 3.4
     private static let loseTime = 2.2
     /// How much bigger than the mockup's 280 pt field the drawings are.
     private static let artScale = 1.45
@@ -210,8 +210,7 @@ final class SignalCatchGame {
     /// Where the pup meets the ground, in its own units: under its middle, standing and asleep.
     private static let standing = CGPoint(x: 60, y: 71)
     private static let sleeping = CGPoint(x: 63, y: 74)
-    /// How far the middle of the standing pup's head is in front of that point, and above it.
-    private static let headAhead = 28 * pupScale
+    /// How far the middle of the standing pup's head is above that point, from the side and from the front.
     private static let headAbove = 49 * pupScale
     private static let groundHeight = 6.0
     /// How fast its legs swing.
@@ -222,8 +221,15 @@ final class SignalCatchGame {
     private static let settleTime = 0.5
     /// The mockup's field height; things fall at the same pace on any field.
     private static let baseHeight = 280.0
+    /// How long the winning pup takes to turn to the screen, and to its side again at the end.
+    private static let turnTime = 0.2
+    /// How long it takes to rush up to the screen once it has turned, and when it starts to back away.
+    private static let rushTime = 0.45
+    private static let leavesAt = 2.45
+    /// How far its tail turns in up close, in degrees: right behind its body.
+    private static let tuckedTail = 30.0
     /// Seconds into the win, when each lick starts, and how long it lasts.
-    private static let licks = [0.6, 1.3]
+    private static let licks = [0.8, 1.5]
     private static let lickTime = 0.55
     /// Before each lick the head tilts, to one side and then the other, and straightens after it.
     private static let tilt = 0.2
@@ -457,14 +463,15 @@ final class SignalCatchGame {
         context.stroke(line(-8, 9, 8, -7), with: .color(Self.grey), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
     }
 
-    /// Draws in the pup's own units, with `foot` on the ground at `x`. `stretch` makes it taller from the ground up.
+    /// Draws in the pup's own units, with `foot` on the ground at `x`. `stretch` makes it taller from the ground up,
+    /// and `squeeze` makes it narrower.
     private func pupBrush(
         in base: GraphicsContext, at x: Double, on foot: CGPoint = SignalCatchGame.standing,
-        scale: Double = SignalCatchGame.pupScale, stretch: Double = 1
+        scale: Double = SignalCatchGame.pupScale, stretch: Double = 1, squeeze: Double = 1
     ) -> PupBrush {
         var context = base
         context.translateBy(x: x, y: ground)
-        context.scaleBy(x: scale * facing, y: scale * stretch)
+        context.scaleBy(x: scale * facing * squeeze, y: scale * stretch)
         context.translateBy(x: -foot.x, y: -foot.y)
         return PupBrush(context: context)
     }
@@ -534,31 +541,32 @@ final class SignalCatchGame {
         }
     }
 
-    /// Won: the pup rushes up to the screen, its face filling the card, panting with its tongue out of a closed :3 mouth.
-    /// Each lick flips the tongue up to the nose and back, leaving a shiny streak on the glass.
+    /// Won: the pup turns and rushes up to the screen, its face filling the card, panting with its tongue out of a closed
+    /// :3 mouth. Each lick flips the tongue up to the nose and back, leaving a shiny streak on the glass.
+    /// Then it backs away to the middle and turns to its side.
     private func drawWin(in context: GraphicsContext, time: Double) {
         let t = ending
-        guard t < Self.winTime else {
-            var stance = awake(at: time)
-            stance.head.mouth = 1
-            pupBrush(in: context, at: width / 2).draw(stance)
+        var stance = awake(at: time)
+        stance.head.mouth = 1
+        // From 0, seen from the side, to 1, from the front. It's narrowest halfway, where the two drawings swap.
+        // Never quite 0 wide: a drawing can't be scaled to nothing.
+        let turn = max(0, min(1, t / Self.turnTime, (Self.winTime - t) / Self.turnTime))
+        let squeeze = max(0.05, abs(cos(turn * .pi)))
+        guard turn > 0.5 else {
+            pupBrush(in: context, at: t < Self.leavesAt ? pupX : width / 2, squeeze: squeeze).draw(stance)
             drawSmears(in: context, time: time)
             return
         }
         // Fills the card, with room for the ears.
         let fullScale = min(width / 45, height / 41)
         let homeX = width / 2, homeY = height * 0.64
-        let headX = Self.headAhead * facing, headY = ground - Self.headAbove
-        var centre = CGPoint(x: homeX, y: homeY), scale = fullScale
-        if t < 0.45 {                                   // rushes up from the pup's own head
-            let k = ease(t / 0.45)
-            centre = CGPoint(x: lerp(pupX + headX, homeX, k), y: lerp(headY, homeY, k))
-            scale = lerp(Self.pupScale, fullScale, k)
-        } else if t > 2.25 {                            // backs away, small again
-            let k = ease((t - 2.25) / (Self.winTime - 2.25))
-            centre = CGPoint(x: lerp(homeX, homeX + headX, k), y: lerp(homeY, headY, k))
-            scale = lerp(fullScale, Self.pupScale, k)
-        }
+        let headY = ground - Self.headAbove
+        // How close it is: 0 standing on the ground, 1 at the screen
+        let rush = ease((t - Self.turnTime) / Self.rushTime)
+        let near = rush * (1 - ease((t - Self.leavesAt) / (Self.winTime - Self.turnTime - Self.leavesAt)))
+        let startX = t < Self.leavesAt ? pupX : homeX
+        let centre = CGPoint(x: lerp(startX, homeX, near), y: lerp(headY, homeY, near))
+        let scale = lerp(Self.pupScale, fullScale, near)
 
         // flip: 0 hanging, 1 flipped up with the tip at the nose
         var flip = 0.0, lick = -1
@@ -581,9 +589,19 @@ final class SignalCatchGame {
             smears[lick]?.born = time
         }
 
-        var face = context
-        let push = scale * (1 + flip * 0.05)            // each lick pushes the face into the glass a little
-        face.translateBy(x: centre.x, y: centre.y)
+        var front = context
+        front.translateBy(x: centre.x, y: centre.y)
+        front.scaleBy(x: scale * squeeze, y: scale)
+        // Only the head tilts. The tail shows on the side it was on before the turn. It stops wagging and tucks in on the way
+        // to the screen: up close, where it joins the body is off the card, so swung out it would look loose.
+        let tail = lerp(stance.tail, Self.tuckedTail, min(1, near * 4))
+        var body = front
+        body.scaleBy(x: facing, y: 1)
+        body.translateBy(x: 0, y: 11)
+        PupBrush(context: body).drawFrontBody(tail: tail)
+
+        var face = front
+        let push = 1 + flip * 0.05                      // each lick pushes the face into the glass a little
         face.rotate(by: .radians(tilt))
         face.scaleBy(x: push, y: push)
         face.translateBy(x: 0, y: 11)
