@@ -54,7 +54,7 @@ struct QuickPicksSection: View {
 
     var body: some View {
         if !picks.isEmpty {
-            VStack(alignment: .leading, spacing: Layout.chipSpacing) {
+            VStack(alignment: .leading, spacing: 0) {
                 SectionTitle(title: "Quick Picks")
                 ScrollView(.horizontal, showsIndicators: false) {
                     // Spacing equals the side margin, so the next page stays off screen.
@@ -81,6 +81,7 @@ struct QuickPicksSection: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
+                    .padding(.top, Layout.chipSpacing)
                     .animation(.smooth(duration: 0.2), value: page)
                     .accessibilityHidden(true)
                 }

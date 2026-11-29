@@ -638,9 +638,6 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    /// Landscape's left column, for Jump Back In, Quick Picks and Live Now.
-    private static let sideColumnWidth: CGFloat = 300
-
     var body: some View {
         NavigationStack {
             Group {
@@ -654,10 +651,10 @@ struct HomeView: View {
                                 VStack(alignment: .leading, spacing: 0) { extras(thumbWidth: Layout.videoSmall) }
                             }
                             .scrollIndicators(.hidden)
-                            .frame(width: Self.sideColumnWidth)
+                            .frame(width: Layout.sideColumnWidth)
                         }
                         feed(isCompact: true) {
-                            if showsStreams { streams }
+                            if showsStreams { streams } else { Color.clear.frame(height: Layout.sideFeedTopGap) }
                         }
                     }
                 } else {
@@ -899,12 +896,14 @@ private struct LiveNowSection: View {
                                 .accessibilityHint(stream.isSuggested ? "Suggested, not followed" : "")
                         }
                     }
-                    // Room for the tilted LIVE labels and the shadows.
-                    .padding(.vertical, Layout.chipSpacing)
+                    // Room for the tilted faces and their shadows. With the space below it, the bottom makes `sectionGap`.
+                    .padding(.bottom, Layout.chipSpacing)
+                    .markRoom()
                 }
                 .contentMargins(.horizontal, Layout.screenPadding, for: .scrollContent)
+                .takesBackMarkRoom()
             }
-            .padding(.bottom, Layout.rowSpacing)
+            .padding(.bottom, Layout.sectionGap - Layout.chipSpacing)
         }
     }
 }
@@ -1027,7 +1026,6 @@ struct SubsView: View {
     }
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    private static let newColumnWidth: CGFloat = 270
 
     private var showsNewVideos: Bool { filter == nil || filter == .videos }
 
@@ -1039,9 +1037,13 @@ struct SubsView: View {
                     HStack(alignment: .top, spacing: 0) {
                         if showsNewVideos, !newVideos.isEmpty {
                             NewVideosColumn(videos: newVideos)
-                                .frame(width: Self.newColumnWidth)
+                                .frame(width: Layout.sideColumnWidth)
                         }
-                        feed(isCompact: true) { liveStreams }
+                        feed(isCompact: true) {
+                            // Streams, Shorts and posts bring their own space.
+                            if loadingKind == .videos, filter != .live { Color.clear.frame(height: Layout.sideFeedTopGap) }
+                            liveStreams
+                        }
                     }
                 } else {
                     feed(isCompact: false) {
@@ -1871,7 +1873,7 @@ struct CompactVideoRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 VideoTitle(video: video)
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if let channel = video.channelTitle {
@@ -1970,9 +1972,7 @@ struct LoadingRows: View {
 
     private var shortsShelf: some View {
         VStack(alignment: .leading, spacing: Layout.chipSpacing) {
-            ShimmerBlock(width: 90, height: 25)
-                .padding(.horizontal, Layout.screenPadding)
-                .padding(.top, Layout.chipSpacing)
+            shortsTitle
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: Layout.rowSpacing) {
                     ForEach(0..<3, id: \.self) { _ in shortCard }
@@ -1985,11 +1985,20 @@ struct LoadingRows: View {
         .padding(.bottom, Layout.sectionGap)
     }
 
+    private var shortsTitle: some View {
+        ShimmerBlock(width: 90, height: 25)
+            .padding(.horizontal, Layout.screenPadding)
+            .padding(.top, Layout.chipSpacing)
+    }
+
     private var shortsGridRows: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Layout.rowSpacing, alignment: .top), count: 2), spacing: Layout.rowSpacing) {
-            ForEach(0..<6, id: \.self) { _ in shortCard(width: nil) }
+        VStack(alignment: .leading, spacing: Layout.chipSpacing) {
+            shortsTitle
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Layout.rowSpacing, alignment: .top), count: 2), spacing: Layout.sectionGap) {
+                ForEach(0..<6, id: \.self) { _ in shortCard(width: nil) }
+            }
+            .padding(.horizontal, Layout.screenPadding)
         }
-        .padding(.horizontal, Layout.screenPadding)
     }
 
     private var shortCard: some View { shortCard(width: Layout.shortMedium) }
@@ -2262,16 +2271,13 @@ private struct NewVideosCard: View {
 private struct NewVideosColumn: View {
     let videos: [YouTubeVideo]
 
-    private static let radius: CGFloat = 22
-    private static let cardGap: CGFloat = 10
-
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.rowSpacing) {
             Text("New Videos")
                 .font(.title3.bold())
-                .padding(.horizontal, Layout.rowSpacing + 2)
+                .padding(.horizontal, Layout.rowSpacing)
             ScrollView {
-                LazyVStack(spacing: Self.cardGap) {
+                LazyVStack(spacing: Layout.chipSpacing) {
                     ForEach(videos, id: \.videoId) { NewVideoTile(video: $0) }
                 }
                 .padding(.horizontal, Layout.rowSpacing)
@@ -2279,11 +2285,11 @@ private struct NewVideosColumn: View {
             }
             .scrollIndicators(.hidden)
         }
-        .padding(.top, Layout.rowSpacing + 2)
+        .padding(.top, Layout.rowSpacing)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: Self.radius, style: .continuous))
-        .clipShape(.rect(cornerRadius: Self.radius, style: .continuous))
-        .padding(.leading, Layout.screenPadding)
+        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: Layout.homeCardRadius, style: .continuous))
+        .clipShape(.rect(cornerRadius: Layout.homeCardRadius, style: .continuous))
+        .padding(.horizontal, Layout.screenPadding)
         .padding(.top, Layout.contentTopGap)
     }
 }
@@ -2347,16 +2353,13 @@ private struct NewVideoTile: View {
 private struct NewVideosFrame<Cards: View>: View {
     @ViewBuilder let cards: () -> Cards
 
-    private static var radius: CGFloat { 22 }
-    private static var cardGap: CGFloat { 10 }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.rowSpacing) {
             Text("New Videos")
                 .font(.title3.bold())
-                .padding(.horizontal, Layout.rowSpacing + 2)
+                .padding(.horizontal, Layout.rowSpacing)
             ScrollView(.horizontal) {
-                LazyHStack(spacing: Self.cardGap) { cards() }
+                LazyHStack(spacing: Layout.rowSpacing) { cards() }
                     .scrollTargetLayout()
             }
             .contentMargins(.horizontal, Layout.rowSpacing, for: .scrollContent)
@@ -2364,13 +2367,9 @@ private struct NewVideosFrame<Cards: View>: View {
             .scrollTargetBehavior(.viewAligned)
             .scrollClipDisabled()
         }
-        .padding(.top, Layout.rowSpacing + 2)
-        .padding(.bottom, Layout.rowSpacing)
-        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: Self.radius, style: .continuous))
-        .clipShape(.rect(cornerRadius: Self.radius, style: .continuous))
-        .padding(.horizontal, Layout.screenPadding)
-        .padding(.top, Layout.contentTopGap)
-        .padding(.bottom, Layout.sectionGap)
+        .padding(.vertical, Layout.rowSpacing)
+        .clipShape(.rect(cornerRadius: Layout.homeCardRadius, style: .continuous))
+        .homeCardBackground()
     }
 }
 
@@ -2599,7 +2598,9 @@ private struct VideoShelf: View {
             }
             .takesBackMarkRoom()
         }
-        .padding(.vertical, Layout.rowSpacing)
+        // A title brings its own space above it.
+        .padding(.top, title == nil ? Layout.rowSpacing : 0)
+        .padding(.bottom, Layout.sectionGap)
     }
 }
 
@@ -2804,17 +2805,17 @@ struct ChannelRow: View {
     }
 
     var body: some View {
-        HStack(spacing: Layout.menuRowSpacing) {
+        HStack(spacing: Layout.rowSpacing) {
             Avatar(url: channel.thumbnailURL, size: avatarSize)
             VStack(alignment: .leading, spacing: Layout.cardSpacing) {
                 Text(channel.title)
-                    .font(.body.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.subheadline)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }

@@ -45,55 +45,29 @@ struct LibraryView: View {
     }
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    /// Landscape's sidebar picks one section to show beside it.
-    @State private var sidebarPick = Filter.playlists
-    private static let sidebarWidth: CGFloat = 230
     private var isLandscape: Bool { verticalSizeClass == .compact }
+    /// Larger than on the offline page, where the game needs the height.
+    private static let wideStickerSize: CGFloat = 80
 
     var body: some View {
         NavigationStack {
             Group {
                 if isLandscape {
-                    // Like Music on iPad: the sections in a list, the picked one beside it.
-                    HStack(alignment: .top, spacing: Layout.screenPadding) {
-                        ScrollView { sidebar }
-                            // The stickers' shadows reach past the column.
-                            .scrollClipDisabled()
+                    // The stickers keep a column of their own and the sections scroll beside it.
+                    HStack(alignment: .top, spacing: 0) {
+                        ScrollView { shortcuts }
                             .scrollIndicators(.hidden)
-                            .frame(width: Self.sidebarWidth)
+                            .frame(width: Layout.sideColumnWidth)
                         ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                LibraryDownloadCard()
-                                switch sidebarPick {
-                                case .playlists: playlistsSection
-                                case .channels: channelsSection
-                                case .downloaded, .inProgress: inProgressSection
-                                }
-                            }
+                            LazyVStack(alignment: .leading, spacing: 0) { sections }
+                                .animation(.smooth(duration: 0.4), value: selectedFilter)
                         }
                     }
-                    .padding(.leading, Layout.screenPadding)
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             shortcuts
-                            LibraryDownloadCard()
-                            if shows(.playlists) {
-                                playlistsSection
-                            }
-                            if shows(.channels) {
-                                channelsSection
-                            }
-                            if selectedFilter == .downloaded {
-                                videoSection(
-                                    title: "Downloaded",
-                                    videos: downloads.items.map { ($0.video, VideoExtras()) },
-                                    emptyText: "Long press a video and choose Download."
-                                )
-                            }
-                            if selectedFilter == .inProgress {
-                                inProgressSection
-                            }
+                            sections
                         }
                         .animation(.smooth(duration: 0.4), value: selectedFilter)
                     }
@@ -105,12 +79,9 @@ struct LibraryView: View {
                 newTitle = ""
                 isCreating = true
             }, filters: {
-                // The sidebar does the chips' job in landscape.
-                if !isLandscape {
-                    FilterChips(titles: Filter.allCases.map(\.rawValue), selected: selectedFilter?.rawValue) { title in
-                        let filter = Filter(rawValue: title)
-                        selectedFilter = selectedFilter == filter ? nil : filter
-                    }
+                FilterChips(titles: Filter.allCases.map(\.rawValue), selected: selectedFilter?.rawValue) { title in
+                    let filter = Filter(rawValue: title)
+                    selectedFilter = selectedFilter == filter ? nil : filter
                 }
             })
             .task {
@@ -169,83 +140,28 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: Sidebar
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            VStack(spacing: Layout.chipSpacing) {
-                ZoomLink(wholeLabel: true) {
-                    PlaylistPage(title: "Liked Videos", playlistId: YouTubeFeeds.likedVideosPlaylistId)
-                } label: {
-                    ShortcutTile(kind: .liked, subtitle: "Synced", isWide: true)
-                }
-                ZoomLink(wholeLabel: true) {
-                    PlaylistPage(title: "Watch Later", playlistId: YouTubeFeeds.watchLaterPlaylistId)
-                } label: {
-                    ShortcutTile(kind: .watchLater, subtitle: countText(watchLater), isWide: true)
-                }
-                ZoomLink(wholeLabel: true) {
-                    DownloadsView()
-                } label: {
-                    ShortcutTile(kind: .downloads, subtitle: downloadsSubtitle, isWide: true)
-                }
-                .contextMenu {
-                    Button("Add Files…", systemImage: "folder.badge.plus") { FilePicker.shared.present() }
-                    Button("Download Torrent…", systemImage: "link.badge.plus") { router.torrentLink = "" }
-                }
-            }
-            .buttonStyle(ZoomPressStyle())
-            Spacer().frame(height: Layout.rowSpacing)
-            pickRow(.playlists, title: "Playlists", icon: "list.bullet.rectangle.fill", count: shownPlaylists.count)
-            pickRow(.channels, title: "Channels", icon: "person.2.fill", count: channelEntries.count)
-            pickRow(.inProgress, title: "In Progress", icon: "play.circle.fill", count: history.unfinished.count)
-        }
-        .buttonStyle(ZoomPressStyle(scale: 0.98))
-        .padding(.top, Layout.contentTopGap)
-    }
-
-    private func pickRow(_ filter: Filter, title: String, icon: String, count: Int) -> some View {
-        Button { sidebarPick = filter } label: {
-            sidebarRow(title, icon: icon, count: count, isPicked: sidebarPick == filter)
-        }
-        .accessibilityAddTraits(sidebarPick == filter ? .isSelected : [])
-    }
-
-    private func sidebarRow(_ title: String, icon: String, count: Int, isPicked: Bool) -> some View {
-        HStack(spacing: Layout.rowSpacing - 2) {
-            Image(systemName: icon)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(Color(.systemGray), in: .rect(cornerRadius: Layout.cardRadius - 1, style: .continuous))
-            Text(title).foregroundStyle(Color.primary).lineLimit(1)
-            Spacer(minLength: 0)
-            Text("\(count)").font(.subheadline).foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, Layout.rowSpacing - 2)
-        .frame(minHeight: 44)
-        .background(isPicked ? Color(.systemGray5) : .clear, in: .rect(cornerRadius: Layout.cardRadius + 2, style: .continuous))
-        .contentShape(.rect)
-    }
-
     // MARK: Shortcuts
 
+    /// A row upright, a column in landscape.
     private var shortcuts: some View {
-        HStack(spacing: 10) {
+        let layout = isLandscape
+            ? AnyLayout(VStackLayout(spacing: Layout.chipSpacing))
+            : AnyLayout(HStackLayout(spacing: Layout.chipSpacing))
+        return layout {
             ZoomLink(wholeLabel: true) {
                 PlaylistPage(title: "Liked Videos", playlistId: YouTubeFeeds.likedVideosPlaylistId)
             } label: {
-                ShortcutTile(kind: .liked, subtitle: "Synced")
+                ShortcutTile(kind: .liked, subtitle: "Synced", isWide: isLandscape, wideSize: Self.wideStickerSize)
             }
             ZoomLink(wholeLabel: true) {
                 PlaylistPage(title: "Watch Later", playlistId: YouTubeFeeds.watchLaterPlaylistId)
             } label: {
-                ShortcutTile(kind: .watchLater, subtitle: countText(watchLater))
+                ShortcutTile(kind: .watchLater, subtitle: countText(watchLater), isWide: isLandscape, wideSize: Self.wideStickerSize)
             }
             ZoomLink(wholeLabel: true) {
                 DownloadsView()
             } label: {
-                ShortcutTile(kind: .downloads, subtitle: downloadsSubtitle)
+                ShortcutTile(kind: .downloads, subtitle: downloadsSubtitle, isWide: isLandscape, wideSize: Self.wideStickerSize)
             }
             .contextMenu {
                 Button("Add Files…", systemImage: "folder.badge.plus") { FilePicker.shared.present() }
@@ -273,6 +189,28 @@ struct LibraryView: View {
 
     // MARK: Sections
 
+    /// What the filters show. With none picked, it's Playlists, then Channels.
+    @ViewBuilder
+    private var sections: some View {
+        LibraryDownloadCard()
+        if shows(.playlists) {
+            playlistsSection
+        }
+        if shows(.channels) {
+            channelsSection
+        }
+        if selectedFilter == .downloaded {
+            videoSection(
+                title: "Downloaded",
+                videos: downloads.items.map { ($0.video, VideoExtras()) },
+                emptyText: "Long press a video and choose Download."
+            )
+        }
+        if selectedFilter == .inProgress {
+            videoSection(title: "In Progress", videos: history.unfinished, emptyText: "Videos you stop partway through show up here.")
+        }
+    }
+
     /// The count on each playlist's cover badge, by playlist id.
     nonisolated private static func videoCounts(in json: Any) -> [String: String] {
         var counts: [String: String] = [:]
@@ -298,10 +236,6 @@ struct LibraryView: View {
 
     private static let gridColumns = Array(repeating: GridItem(.flexible(), spacing: Layout.sectionGap, alignment: .top), count: 2)
     private static let wideGridColumns = Array(repeating: GridItem(.flexible(), spacing: Layout.sectionGap, alignment: .top), count: 4)
-
-    private var inProgressSection: some View {
-        videoSection(title: "In Progress", videos: history.unfinished, emptyText: "Videos you stop partway through show up here.")
-    }
 
     private var playlistsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -514,9 +448,9 @@ struct ShortcutTile: View {
     let subtitle: String?
     /// Landscape's short row, with the name beside the sticker.
     var isWide = false
+    var wideSize: CGFloat = 64
 
     private static let size: CGFloat = 112
-    private static let wideSize: CGFloat = 64
     /// How much of the sticker the label covers.
     private static let overlap: CGFloat = 16
 
@@ -549,7 +483,7 @@ struct ShortcutTile: View {
         Group {
             if isWide {
                 HStack(spacing: 0) {
-                    sticker.frame(width: Self.wideSize, height: Self.wideSize)
+                    sticker.frame(width: wideSize, height: wideSize)
                     VStack(alignment: .leading, spacing: Layout.cardSpacing) {
                         name
                         count
@@ -832,7 +766,7 @@ private struct TwitchFollowRow: View {
     let follow: TwitchFollow
 
     var body: some View {
-        HStack(spacing: Layout.menuRowSpacing) {
+        HStack(spacing: Layout.rowSpacing) {
             Avatar(url: follow.avatar, size: Layout.avatarMedium)
                 .statusSticker(
                     follow.live.flatMap { VideoStatus(video: $0.video, extras: VideoExtras()) },
@@ -841,12 +775,12 @@ private struct TwitchFollowRow: View {
                 )
             VStack(alignment: .leading, spacing: Layout.cardSpacing) {
                 Text(follow.name)
-                    .font(.body.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 Text(follow.live.map { [$0.game, "Twitch"].filter { !$0.isEmpty }.joined(separator: " · ") } ?? "Twitch")
-                    .font(.subheadline)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }

@@ -148,7 +148,7 @@ struct OfflinePage: View {
             SignalCatchCard()
                 .padding(.top, Layout.contentTopGap)
                 .frame(maxHeight: .infinity)
-            HStack(spacing: 10) {
+            HStack(spacing: Layout.chipSpacing) {
                 unavailable(ShortcutTile(kind: .liked, subtitle: "Online only", isWide: isLandscape))
                 unavailable(ShortcutTile(kind: .watchLater, subtitle: "Online only", isWide: isLandscape))
                 ZoomLink(wholeLabel: true) {

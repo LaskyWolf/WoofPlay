@@ -25,6 +25,10 @@ enum Layout {
     static let artLarge: CGFloat = 160
     /// Between a tab's filters and the first card under them, the same in every tab.
     static let contentTopGap = chipSpacing
+    /// A tab's left column in landscape, with `screenPadding` on both sides, the same in every tab.
+    static let sideColumnWidth: CGFloat = 300
+    /// Goes above a tab's small rows in landscape, so the first cover lines up with the card beside it.
+    static let sideFeedTopGap = contentTopGap - rowPadding
     /// How far the fade behind a tab's header reaches below it.
     static let headerFadeOverhang: CGFloat = 24
     /// Height of the row under each tab title.

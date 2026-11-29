@@ -118,16 +118,17 @@ struct LoadingMediaRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.rowSpacing) {
             ForEach(0..<4, id: \.self) { _ in
-                HStack(spacing: Layout.menuRowSpacing) {
+                HStack(spacing: Layout.rowSpacing) {
                     ShimmerBlock(width: Layout.artSmall, height: Layout.artSmall, radius: isCircular ? Layout.artSmall / 2 : Layout.cardRadius)
                     VStack(alignment: .leading, spacing: Layout.chipSpacing) {
-                        ShimmerBlock(width: 160, height: 16)
-                        ShimmerBlock(width: 100, height: 13)
+                        ShimmerBlock(width: 160, height: 14)
+                        ShimmerBlock(width: 100, height: 11)
                     }
                 }
             }
         }
         .padding(.horizontal, Layout.screenPadding)
+        .padding(.vertical, Layout.rowPadding)
         .shimmerClock()
     }
 }
@@ -385,20 +386,20 @@ struct MediaListRow: View {
     var subtitle: String?
 
     var body: some View {
-        HStack(spacing: Layout.menuRowSpacing) {
+        HStack(spacing: Layout.rowSpacing) {
             CoverImage(url: url)
                 .frame(width: Layout.artSmall, height: Layout.artSmall)
                 .clipShape(.rect(cornerRadius: Layout.cardRadius, style: .continuous))
                 .zoomLinkCover()
             VStack(alignment: .leading, spacing: Layout.cardSpacing) {
                 Text(title)
-                    .font(.body.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.subheadline)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
