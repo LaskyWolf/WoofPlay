@@ -40,6 +40,9 @@ struct RecapBadge: Identifiable, Hashable, Sendable {
         case nightOwl, earlyBird, loyalPup, streak, explorer, streamSage, timeBender
         case firstSteps, thousandClub, hundredHours, marathon, weekendWarrior, lunchBreak, insomniac, ironPaw
         case oldFriend, onRepeat, superfan, deepDiver, collector, varietyPack, livePup, bingeWatcher
+        case primeTime, aroundTheClock, jetSetter, mondayMood, blackCat, spookyPup, newYearPup, allSeasons, diamondPaw
+        case dogYear, boomerang, goodHabit, highFive, topDog, summit, movieNight, fullBowl, shortAndSweet
+        case globetrotter, bestBuddy, packLeader, comfortVideo, throwback, streamHopper, playerTwo, rocketPup, homeMovies
     }
 
     let kind: Kind
@@ -80,6 +83,33 @@ extension RecapBadge.Kind {
         case .varietyPack: "Variety Pack"
         case .livePup: "Live Pup"
         case .bingeWatcher: "Binge Watcher"
+        case .primeTime: "Prime Time"
+        case .aroundTheClock: "Around the Clock"
+        case .jetSetter: "Jet Setter"
+        case .mondayMood: "Monday Mood"
+        case .blackCat: "Black Cat"
+        case .spookyPup: "Spooky Pup"
+        case .newYearPup: "New Year Pup"
+        case .allSeasons: "All Seasons"
+        case .diamondPaw: "Diamond Paw"
+        case .dogYear: "Dog Year"
+        case .boomerang: "Boomerang"
+        case .goodHabit: "Good Habit"
+        case .highFive: "High Five"
+        case .topDog: "Top Dog"
+        case .summit: "Summit"
+        case .movieNight: "Movie Night"
+        case .fullBowl: "Full Bowl"
+        case .shortAndSweet: "Short and Sweet"
+        case .globetrotter: "Globetrotter"
+        case .bestBuddy: "Best Buddy"
+        case .packLeader: "Pack Leader"
+        case .comfortVideo: "Comfort Video"
+        case .throwback: "Throwback"
+        case .streamHopper: "Stream Hopper"
+        case .playerTwo: "Player Two"
+        case .rocketPup: "Rocket Pup"
+        case .homeMovies: "Home Movies"
         }
     }
 
@@ -91,27 +121,48 @@ extension RecapBadge.Kind {
             case .nightOwl: "\(percent)% of your watching between midnight and 5 am"
             case .earlyBird: "\(percent)% of your watching between 5 and 9 am"
             case .lunchBreak: "\(percent)% of your watching between noon and 2 pm"
+            case .primeTime: "\(percent)% of your watching between 8 pm and midnight"
             default: "\(percent)% of your watching on weekends"
             }
         case .count(let goal, _):
             return switch self {
             case .loyalPup: "Watched one video \(goal) times"
-            case .streak, .ironPaw: "Watched \(goal) days in a row"
-            case .explorer: "Watched \(goal) different channels"
+            case .streak, .ironPaw, .diamondPaw: "Watched \(goal) days in a row"
+            case .explorer, .globetrotter: "Watched \(goal) different channels"
             case .streamSage: "Watched \(goal) hours of live streams"
             case .timeBender: "Watched a video at a speed other than 1×"
             case .firstSteps: "Watched your first \(goal) videos"
-            case .thousandClub: "Watched \(goal.formatted()) videos"
-            case .hundredHours: "Watched for \(goal) hours"
+            case .thousandClub, .highFive, .topDog: "Watched \(goal.formatted()) videos"
+            case .hundredHours, .summit: "Watched for \(goal) hours"
             case .marathon: "Watched for \(goal / 60) hours in a single day"
             case .insomniac: "Watched between 3 and 5 am on \(goal) nights"
-            case .oldFriend: "Watched on \(goal) different days"
+            case .oldFriend, .dogYear: "Watched on \(goal) different days"
             case .onRepeat: "Watched one video \(goal) times in a single day"
             case .superfan: "Watched \(goal) videos from one channel"
             case .deepDiver: "Watched \(goal) different videos from one channel"
             case .collector: "Watched \(goal) different videos"
             case .varietyPack: "Watched \(goal) different channels in a single day"
             case .livePup: "Watched your first hour of live streams"
+            case .aroundTheClock: "Watched at every hour of the day"
+            case .jetSetter: "Watched in time zones at least \(goal) hours apart"
+            case .mondayMood: "Watched on \(goal) Mondays"
+            case .blackCat: "Watched on a Friday the 13th"
+            case .spookyPup: "Watched on Halloween"
+            case .newYearPup: "Watched on New Year’s Day"
+            case .allSeasons: "Watched in all \(goal) months of the year"
+            case .boomerang: "Came back after \(goal) days away"
+            case .goodHabit: "Watched for \(BadgeTally.habitMinutes) minutes on \(goal) different days"
+            case .movieNight: "Watched one video for \(goal) minutes in a single day"
+            case .fullBowl: "Watched \(goal) different videos in a single day"
+            case .shortAndSweet: "Watched Shorts on \(goal) different days"
+            case .bestBuddy: "Watched one channel on \(goal) different days"
+            case .packLeader: "Watched \(BadgeTally.packVideos) videos from each of \(goal) channels"
+            case .comfortVideo: "Watched one video on \(goal) different days"
+            case .throwback: "Watched a video again after \(goal) days"
+            case .streamHopper: "Watched live streams from \(goal) different channels"
+            case .playerTwo: "Watched Twitch for \(goal) hours"
+            case .rocketPup: "Watched \(goal) different videos at a speed other than 1×"
+            case .homeMovies: "Watched \(goal) of your own files"
             default: "Watched \(goal) videos from one channel in a single day"
             }
         }
@@ -124,10 +175,12 @@ extension RecapBadge.Kind {
         case count(Int, String)
     }
 
-    /// YouTube's history has no hours, speeds, live streams or repeats in one day, so these only count WoofPlay.
+    /// What's read from YouTube's history has no hours, time zones, speeds, live streams, Shorts or repeats in one day,
+    /// and Twitch and your own files aren't in it, so these only count WoofPlay.
     var onlyCountsWoofPlay: Bool {
         switch self {
-        case .nightOwl, .earlyBird, .lunchBreak, .insomniac, .timeBender, .onRepeat, .streamSage, .livePup: true
+        case .nightOwl, .earlyBird, .lunchBreak, .insomniac, .timeBender, .onRepeat, .streamSage, .livePup,
+             .primeTime, .aroundTheClock, .jetSetter, .shortAndSweet, .streamHopper, .playerTwo, .rocketPup, .homeMovies: true
         default: false
         }
     }
@@ -158,6 +211,31 @@ extension RecapBadge.Kind {
         case .varietyPack: .count(15, "channels in a day")
         case .livePup: .count(60, "min")
         case .bingeWatcher: .count(5, "videos in a day")
+        case .primeTime: .share(0.4, "in the evening")
+        case .aroundTheClock: .count(24, "hours")
+        case .jetSetter: .count(3, "h apart")
+        case .mondayMood: .count(10, "Mondays")
+        case .blackCat, .spookyPup, .newYearPup: .count(1, "day")
+        case .allSeasons: .count(12, "months")
+        case .diamondPaw: .count(100, "days")
+        case .dogYear: .count(365, "days")
+        case .boomerang: .count(7, "days away")
+        case .goodHabit: .count(30, "days")
+        case .highFive: .count(100, "videos")
+        case .topDog: .count(5000, "videos")
+        case .summit: .count(500, "h")
+        case .movieNight: .count(90, "min in a day")
+        case .fullBowl: .count(20, "videos in a day")
+        case .shortAndSweet: .count(7, "days")
+        case .globetrotter: .count(200, "channels")
+        case .bestBuddy: .count(30, "days")
+        case .packLeader: .count(10, "channels")
+        case .comfortVideo: .count(5, "days")
+        case .throwback: .count(180, "days")
+        case .streamHopper: .count(10, "channels")
+        case .playerTwo: .count(5, "h")
+        case .rocketPup: .count(25, "videos")
+        case .homeMovies: .count(5, "files")
         }
     }
 }
@@ -166,6 +244,16 @@ extension RecapBadge.Kind {
 struct BadgeTally {
     /// Shares need this much watching first, so a single late video can't make a Night Owl.
     private static let shareMinutes = 120
+    /// Watching this much makes a day count for Good Habit.
+    static let habitMinutes = 30
+    /// Watching this many of its videos makes a channel count for Pack Leader.
+    static let packVideos = 10
+    /// The special days are on this calendar, whichever one the phone uses.
+    private static let gregorian: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
 
     private var earned: [RecapBadge.Kind: Date] = [:]
     private var seconds = 0
@@ -180,10 +268,25 @@ struct BadgeTally {
     private var lateNights = Set<Int>()
     private var days = 0
     private var run = 0
+    private var hours = Set<Int>()
+    private var zones = Set<Int>()
+    private var months = Set<Int>()
+    private var mondays = 0
+    private var habitDays = 0
+    private var shortDays = Set<Int>()
+    private var channelDays: [String: Int] = [:]
+    private var packChannels = 0
+    private var videoDays: [String: Int] = [:]
+    private var lastPlayed: [String: Int] = [:]
+    private var liveChannels = Set<String>()
+    private var twitchSeconds = 0
+    private var fastVideos = Set<String>()
+    private var ownFiles = Set<String>()
 
     // The day being added up.
     private var day: Int?
     private var daySeconds = 0
+    private var dayVideoSeconds: [String: Int] = [:]
     private var dayVideos: [String: Int] = [:]
     private var dayChannels: [String: Int] = [:]
 
@@ -198,14 +301,26 @@ struct BadgeTally {
 
     private mutating func add(_ watch: Watch) {
         let date = watch.wallClock
-        startDay(watch.day)
+        startDay(watch.day, date)
 
         seconds += watch.seconds
+        let habit = Self.habitMinutes * 60
+        if daySeconds < habit, daySeconds + watch.seconds >= habit { habitDays += 1 }
         daySeconds += watch.seconds
         raise(.marathon, to: daySeconds / 60)
         if watch.hasHour { addHour(Recap.calendar.component(.hour, from: date), of: watch) }
+        if watch.hasHour, zones.insert(watch.zone).inserted {
+            raise(.jetSetter, to: ((zones.max() ?? 0) - (zones.min() ?? 0)) / 3600)
+        }
         if Recap.calendar.isDateInWeekend(date) { shareSeconds[.weekendWarrior, default: 0] += watch.seconds }
         if watch.kind == .live { liveSeconds += watch.seconds }
+        if watch.kind == .short { shortDays.insert(watch.day) }
+        if watch.kind == .video {
+            dayVideoSeconds[watch.videoId, default: 0] += watch.seconds
+            raise(.movieNight, to: (dayVideoSeconds[watch.videoId] ?? 0) / 60)
+            if watch.changedSpeed { fastVideos.insert(watch.videoId) }
+        }
+        if Twitch.isTwitch(watch.videoId) { twitchSeconds += watch.seconds }
         if watch.changedSpeed { changedSpeed += 1 }
         if watch.isPlay, watch.kind != .short { addPlay(watch) }
 
@@ -214,9 +329,11 @@ struct BadgeTally {
 
     private mutating func addHour(_ hour: Int, of watch: Watch) {
         secondsWithHour += watch.seconds
+        hours.insert(hour)
         if hour < 5 { shareSeconds[.nightOwl, default: 0] += watch.seconds }
         if (5..<9).contains(hour) { shareSeconds[.earlyBird, default: 0] += watch.seconds }
         if (12..<14).contains(hour) { shareSeconds[.lunchBreak, default: 0] += watch.seconds }
+        if hour >= 20 { shareSeconds[.primeTime, default: 0] += watch.seconds }
         if (3..<5).contains(hour) { lateNights.insert(watch.day) }
     }
 
@@ -228,10 +345,20 @@ struct BadgeTally {
             dayVideos[watch.videoId, default: 0] += 1
             raise(.loyalPup, to: videoPlays[watch.videoId] ?? 0)
             raise(.onRepeat, to: dayVideos[watch.videoId] ?? 0)
+            raise(.fullBowl, to: dayVideos.count)
+            if dayVideos[watch.videoId] == 1 { videoDays[watch.videoId, default: 0] += 1 }
+            raise(.comfortVideo, to: videoDays[watch.videoId] ?? 0)
+            if let last = lastPlayed[watch.videoId] { raise(.throwback, to: watch.day - last) }
+            lastPlayed[watch.videoId] = watch.day
+            if watch.videoId.hasPrefix(DownloadStore.localPrefix) { ownFiles.insert(watch.videoId) }
         }
         guard let channel = watch.channel, !channel.isEmpty else { return }
         channelPlays[channel, default: 0] += 1
         dayChannels[channel, default: 0] += 1
+        if channelPlays[channel] == Self.packVideos { packChannels += 1 }
+        if dayChannels[channel] == 1 { channelDays[channel, default: 0] += 1 }
+        raise(.bestBuddy, to: channelDays[channel] ?? 0)
+        if watch.kind == .live { liveChannels.insert(channel) }
         raise(.superfan, to: channelPlays[channel] ?? 0)
         raise(.bingeWatcher, to: dayChannels[channel] ?? 0)
         raise(.varietyPack, to: dayChannels.count)
@@ -240,15 +367,30 @@ struct BadgeTally {
         raise(.deepDiver, to: channelVideos[channel]?.count ?? 0)
     }
 
-    private mutating func startDay(_ today: Int) {
+    private mutating func startDay(_ today: Int, _ date: Date) {
         guard today != day else { return }
+        if let day { raise(.boomerang, to: today - day - 1) }
+        addDate(date)
         run = day == today - 1 ? run + 1 : 1
         day = today
         days += 1
         raise(.streak, to: run)
         daySeconds = 0
+        dayVideoSeconds = [:]
         dayVideos = [:]
         dayChannels = [:]
+    }
+
+    private mutating func addDate(_ date: Date) {
+        let month = Self.gregorian.component(.month, from: date)
+        let monthDay = Self.gregorian.component(.day, from: date)
+        // 1 is Sunday.
+        let weekday = Self.gregorian.component(.weekday, from: date)
+        months.insert(month)
+        if weekday == 2 { mondays += 1 }
+        if weekday == 6, monthDay == 13 { raise(.blackCat, to: 1) }
+        if month == 10, monthDay == 31 { raise(.spookyPup, to: 1) }
+        if month == 1, monthDay == 1 { raise(.newYearPup, to: 1) }
     }
 
     private mutating func raise(_ kind: RecapBadge.Kind, to value: Int) {
@@ -257,16 +399,26 @@ struct BadgeTally {
 
     private func count(_ kind: RecapBadge.Kind) -> Int {
         switch kind {
-        case .ironPaw: best[.streak] ?? 0
-        case .explorer: channelPlays.count
+        case .ironPaw, .diamondPaw: best[.streak] ?? 0
+        case .explorer, .globetrotter: channelPlays.count
         case .streamSage: liveSeconds / 3600
         case .livePup: liveSeconds / 60
         case .timeBender: changedSpeed
-        case .firstSteps, .thousandClub: plays
-        case .hundredHours: seconds / 3600
+        case .firstSteps, .highFive, .thousandClub, .topDog: plays
+        case .hundredHours, .summit: seconds / 3600
         case .insomniac: lateNights.count
-        case .oldFriend: days
+        case .oldFriend, .dogYear: days
         case .collector: videoPlays.count
+        case .aroundTheClock: hours.count
+        case .mondayMood: mondays
+        case .allSeasons: months.count
+        case .goodHabit: habitDays
+        case .shortAndSweet: shortDays.count
+        case .packLeader: packChannels
+        case .streamHopper: liveChannels.count
+        case .playerTwo: twitchSeconds / 3600
+        case .rocketPup: fastVideos.count
+        case .homeMovies: ownFiles.count
         default: best[kind] ?? 0
         }
     }
@@ -469,10 +621,10 @@ enum Recap {
         let day = 86_400
         func watch(
             _ day: Int, hour: Int = 20, id: String = "a", channel: String = "A", minutes: Int = 10,
-            kind: Watch.Kind = .video, speed: Bool = false, isPlay: Bool = true
+            kind: Watch.Kind = .video, speed: Bool = false, isPlay: Bool = true, zone: Int = 7200
         ) -> Watch {
             Watch(
-                start: (day * 86_400 + hour * 3600 - 7200) * 1000, zone: 7200, videoId: id, title: id, channel: channel,
+                start: (day * 86_400 + hour * 3600 - zone) * 1000, zone: zone, videoId: id, title: id, channel: channel,
                 kind: kind, seconds: minutes * 60, changedSpeed: speed, isPlay: isPlay
             )
         }
@@ -490,6 +642,19 @@ enum Recap {
         assert(earned((0..<20).map { watch(20_000, id: "\($0)", channel: "\($0)", minutes: 1, kind: .short) }).isEmpty)
         assert(earned((0..<15).map { watch(20_000, id: "\($0)", channel: "\($0)", minutes: 1) }) == [.firstSteps, .varietyPack])
         assert(earned([watch(20_000, minutes: 60, kind: .live, speed: true)]) == [.livePup, .timeBender])
+        // Halloween, a Friday the 13th and New Year's Day, with more than a week between them.
+        assert(earned([20_027, 20_070, 20_089].map { watch($0) }) == [.spookyPup, .blackCat, .newYearPup, .boomerang])
+        assert(earned((0..<5).map { watch(20_000 + $0 * 2) }) == [.comfortVideo])
+        assert(earned([watch(20_000), watch(20_180)]) == [.boomerang, .throwback])
+        assert(earned([watch(20_000, minutes: 45), watch(20_000, hour: 21, minutes: 45, isPlay: false)]) == [.movieNight])
+        assert(earned((0..<24).map { watch(20_000, hour: $0, id: "\($0)", minutes: 1) }).isSuperset(of: [.aroundTheClock, .fullBowl]))
+        assert(earned((0..<30).map { watch(20_000 + $0, id: "\($0)", minutes: 30) }).isSuperset(of: [.goodHabit, .bestBuddy]))
+        // The clocks changing isn't a trip.
+        assert(earned([watch(20_000), watch(20_001, zone: 3600)]).isEmpty)
+        assert(earned([watch(20_000), watch(20_001, zone: -3600)]) == [.jetSetter])
+        let pack = (0..<100).map { watch(20_000 + $0 / 20, id: "\($0)", channel: "\($0 % 10)", minutes: 1) }
+        assert(earned(pack).contains(.packLeader) && !earned(Array(pack.dropLast())).contains(.packLeader))
+        assert(earned([watch(20_000, id: Twitch.videoIdPrefix + "a", minutes: 300, kind: .live)]).contains(.playerTwo))
         // A share that drops later doesn't take its badge away, and keeps the day it was earned.
         let owl = BadgeTally.badges(of: [watch(20_000, hour: 1, minutes: 130)] + (1..<9).map { watch(20_000 + $0 * 2, minutes: 170, kind: .short) })[0]
         assert(owl.kind == .nightOwl && owl.earnedOn == Date(timeIntervalSince1970: Double(20_000 * day + 3600)))

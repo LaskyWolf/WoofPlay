@@ -102,7 +102,9 @@ struct RecapHomeCard<Fallback: View>: View {
 /// What the Profile page shows of Woof Recap.
 @MainActor @Observable
 final class RecapShelf {
+    /// The newest earned first, then the closest to being earned.
     fileprivate var badges: [RecapBadge] = []
+    fileprivate var showsAllBadges = false
     fileprivate var hasLastMonth = false
     fileprivate var period: RecapPeriod?
     fileprivate var badge: RecapBadge?
@@ -113,7 +115,11 @@ final class RecapShelf {
         AccountHistory.shared.start()
         let loaded = await Recap.badges() ?? []
         guard !Task.isCancelled else { return }
-        badges = loaded
+        badges = loaded.sorted { first, second in
+            if let day = first.earnedOn, let otherDay = second.earnedOn { return day > otherDay }
+            if first.isEarned != second.isEarned { return first.isEarned }
+            return first.progress > second.progress
+        }
         let found = await Recap.hasHistory(in: Recap.lastMonth())
         if !Task.isCancelled { hasLastMonth = found }
     }
@@ -151,6 +157,8 @@ struct RecapSections: View {
     @AppStorage(SearchSettings.incognitoKey) private var isIncognito = false
 
     private static let columns = Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 3)
+    /// Three rows, so the accounts under them stay close.
+    private static let firstBadges = 9
 
     var body: some View {
         Section {
@@ -173,13 +181,19 @@ struct RecapSections: View {
         if !shelf.badges.isEmpty {
             Section {
                 LazyVGrid(columns: Self.columns, spacing: 18) {
-                    ForEach(shelf.badges) { badge in
+                    ForEach(shelf.showsAllBadges ? shelf.badges : Array(shelf.badges.prefix(Self.firstBadges))) { badge in
                         Button { shelf.badge = badge } label: { RecapBadgeTile(badge: badge) }
                             .buttonStyle(ZoomPressStyle())
                     }
                 }
                 .padding(.vertical, Layout.chipSpacing)
                 .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+                .listRowSeparator(.hidden)
+                Button(shelf.showsAllBadges ? "Show Fewer Badges" : "Show All \(shelf.badges.count) Badges") {
+                    shelf.showsAllBadges.toggle()
+                }
+                .frame(maxWidth: .infinity)
+                .listRowSeparator(.hidden)
             } header: {
                 Text("Badges, \(shelf.earnedCount) of \(shelf.badges.count)")
             } footer: {
@@ -265,7 +279,7 @@ private struct RecapBadgeDetail: View {
                     Text(badge.progressText).font(.headline)
                 }
                 if badge.kind.onlyCountsWoofPlay {
-                    Text("YouTube’s history doesn’t say what this badge needs, so it only counts what you watch in WoofPlay.")
+                    Text("WoofPlay can’t get what this badge needs from YouTube’s history, so it only counts what you watch in WoofPlay.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

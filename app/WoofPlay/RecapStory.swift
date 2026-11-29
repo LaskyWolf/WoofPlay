@@ -820,22 +820,34 @@ private struct BadgesSlide: View {
 
     /// How far each place leans, in degrees.
     private static let leans = [-7.0, 5, 4, -5, 6, -3]
+    /// As many as fit on a small iPhone.
+    private static let limit = 12
+
+    private var summary: String {
+        let earned = "You’ve earned \(stats.earned.count) of \(stats.badges.count)"
+        let more = stats.newBadges.count - Self.limit
+        if more <= 0 { return earned }
+        return more == 1
+            ? "\(earned). The other new one is on your profile."
+            : "\(earned). The other \(more) new ones are on your profile."
+    }
 
     var body: some View {
-        let badges = stats.newBadges
+        let count = stats.newBadges.count
+        let badges = stats.newBadges.prefix(Self.limit)
         let columns = badges.count <= 4 ? 2 : (badges.count <= 9 ? 3 : 4)
         let size: CGFloat = columns == 2 ? 142 : (columns == 3 ? 100 : 62)
         Appearing { isShown in
             VStack(alignment: .leading, spacing: Layout.chipSpacing) {
-                Text("\(RecapText.count(badges.count, "new badge")) in \(month)")
+                Text("\(RecapText.count(count, "new badge")) in \(month)")
                     .recapTitle()
                     .entrance(.rise, isShown, delay: 0.1)
-                Text("You’ve earned \(stats.earned.count) of \(stats.badges.count)")
+                Text(summary)
                     .font(.body)
                     .foregroundStyle(look.soft)
                     .entrance(.rise, isShown, delay: 0.3)
                 Spacer(minLength: 0)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: columns == 4 ? 12 : 24) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: columns), spacing: columns == 4 ? 12 : 24) {
                     ForEach(Array(badges.enumerated()), id: \.element.id) { place, badge in
                         VStack(spacing: Layout.cardSpacing) {
                             Sticker(art: badge.kind.art)
@@ -843,7 +855,8 @@ private struct BadgesSlide: View {
                                 .rotationEffect(.degrees(Self.leans[place % Self.leans.count]))
                                 .accessibilityHidden(true)
                             Text(badge.kind.name)
-                                .recapTitle(columns == 4 ? 13 : 19, lines: 1)
+                                .recapTitle(columns == 4 ? 13 : 19, lines: columns == 4 ? 2 : 1)
+                                .multilineTextAlignment(.center)
                         }
                         .entrance(.pop, isShown, delay: 0.6 + Double(place) * 0.15)
                     }
