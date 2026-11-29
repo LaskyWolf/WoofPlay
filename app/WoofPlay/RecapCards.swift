@@ -42,9 +42,11 @@ struct RecapHomeCard<Fallback: View>: View {
                 fallback.transition(.opacity)
             }
         }
-        .task(id: isWaiting) {
-            guard isWaiting else { return }
+        // Again when YouTube's history brings something, because the app can open before the account is known.
+        .task(id: "\(isWaiting) \(AccountHistory.shared.changes)") {
+            guard isWaiting, !hasHistory else { return }
             let found = await Recap.hasHistory(in: period)
+            guard !Task.isCancelled else { return }
             withAnimation(.smooth(duration: 0.35)) { hasHistory = found }
         }
         .recapStory($shown)
@@ -108,6 +110,7 @@ final class RecapShelf {
     fileprivate var earnedCount: Int { badges.filter(\.isEarned).count }
 
     fileprivate func load() async {
+        AccountHistory.shared.start()
         let loaded = await Recap.badges() ?? []
         guard !Task.isCancelled else { return }
         badges = loaded
@@ -129,8 +132,8 @@ private struct RecapShelfPages: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // Also when a recap closes or syncing brings something, so the badges match.
-            .task(id: "\(shelf.period == nil) \(WatchSync.shared.changes)") { await shelf.load() }
+            // Also when a recap closes, or when syncing or YouTube's history brings something, so the badges match.
+            .task(id: "\(shelf.period == nil) \(WatchSync.shared.changes) \(AccountHistory.shared.changes)") { await shelf.load() }
             .recapStory($shelf.period)
             .sheet(item: $shelf.badge) { badge in
                 RecapBadgeDetail(badge: badge)
@@ -180,7 +183,11 @@ struct RecapSections: View {
             } header: {
                 Text("Badges, \(shelf.earnedCount) of \(shelf.badges.count)")
             } footer: {
-                Text("They come from what you watched in WoofPlay with this account, on all your devices if Sync is on.")
+                if AccountHistory.shared.isReading {
+                    Text("Reading your YouTube history. Your badges update as it goes.")
+                } else {
+                    Text("They count this account’s YouTube history and what you watch in WoofPlay, on all your devices if Sync is on. Tap a badge to see if it only counts WoofPlay.")
+                }
             }
         }
     }
@@ -256,6 +263,11 @@ private struct RecapBadgeDetail: View {
                         .frame(width: 220)
                         .accessibilityHidden(true)
                     Text(badge.progressText).font(.headline)
+                }
+                if badge.kind.onlyCountsWoofPlay {
+                    Text("YouTube’s history doesn’t say what this badge needs, so it only counts what you watch in WoofPlay.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
             .multilineTextAlignment(.center)

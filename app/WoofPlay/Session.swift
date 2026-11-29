@@ -17,7 +17,9 @@ final class Session: ObservableObject {
     /// True until the saved sign-in has been looked for, so a signed-in person never sees the sign-in page.
     @Published private(set) var isRestoring = true
     @Published var isExpired = false
-    @Published private(set) var account: AccountInfo?
+    @Published private(set) var account: AccountInfo? {
+        didSet { AccountHistory.shared.accountId = currentAccountId }
+    }
     @Published var unseenNotifications = 0
     @Published private(set) var accounts: [SavedAccount] = []
     /// Changes when another account takes over.
@@ -91,6 +93,7 @@ final class Session: ObservableObject {
         await fillVisitorData()
         await loadAccount()
         accountChanged()
+        AccountHistory.shared.start()
     }
 
     private func clearAccountTraces() {
@@ -130,7 +133,9 @@ final class Session: ObservableObject {
 
     // ponytail: if Google still doesn't answer who signed in, the data stays put until the next launch asks again.
     private func openStorageOfCurrentAccount() {
-        if let id = currentAccountId { openStorage(of: id) }
+        guard let id = currentAccountId else { return }
+        openStorage(of: id)
+        AccountHistory.shared.start()
     }
 
     /// Moves the app to the account's downloads, watch positions and watch log.

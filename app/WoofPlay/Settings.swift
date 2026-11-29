@@ -450,7 +450,7 @@ private struct PrivacySettingsView: View {
                         Text("Your badges go too. You can’t undo this.")
                     }
             } footer: {
-                Text(deleteResult ?? "Deletes what WoofPlay saved for this account’s Woof Recap and badges. With Sync on, your other devices delete theirs the next time they sync. Your YouTube history stays, so its videos can still be in your recaps.")
+                Text(deleteResult ?? "Deletes what WoofPlay saved for this account’s Woof Recap and badges, including what it read from your YouTube history. They start again from now, and videos from other apps count again from tomorrow. With Sync on, your other devices delete theirs the next time they sync. Your history on YouTube stays.")
             }
         }
         .navigationTitle("Privacy")

@@ -919,6 +919,10 @@ private struct LiveFace: View {
     private static let size: CGFloat = 56
     private static let edge: CGFloat = 4
 
+    private var status: VideoStatus? {
+        VideoStatus(video: channel.video, extras: VideoExtras(isSuggestedStream: isSuggested))
+    }
+
     var body: some View {
         VStack(spacing: Layout.rowSpacing) {
             CachedImage(url: channel.avatar, maxPixels: 168)
@@ -928,18 +932,7 @@ private struct LiveFace: View {
                 .background(.white, in: .circle)
                 .stickerShadow()
                 .rotationEffect(.degrees(faceTilt))
-                .overlay(alignment: .bottom) {
-                    StickerLabel(
-                        text: "LIVE",
-                        fill: isSuggested ? .white : VideoStatus.liveRed,
-                        ink: isSuggested ? .black : .white,
-                        size: 12,
-                        style: .caption2
-                    )
-                    .fixedSize()
-                    .rotationEffect(.degrees(labelTilt))
-                    .offset(y: Layout.chipSpacing)
-                }
+                .statusSticker(status, size: 12, tilt: labelTilt)
             Text(channel.name)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
@@ -1416,6 +1409,8 @@ struct VideoRow: View {
         extras.collaborators.count > 1 || video.channelAvatarURL != nil
     }
 
+    private var status: VideoStatus? { VideoStatus(video: video, extras: extras) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onPlay) {
@@ -1433,10 +1428,12 @@ struct VideoRow: View {
                     .clipShape(.rect(cornerRadius: Layout.tileRadius))
                     .notched(isOn: hasAvatar)
                     .videoZoomSource(video.videoId)
-                    .coverMarks(video.videoId, status: VideoStatus(video: video, extras: extras), isCompact: isNarrow)
+                    .coverMarks(video.videoId, status: status, isCompact: isNarrow, hasPicture: hasAvatar)
             }
             .buttonStyle(ZoomPressStyle(scale: 0.98))
-            .notchAvatar { avatar }
+            .notchAvatar {
+                avatar.statusSticker(hasAvatar ? status : nil, tilt: StickerLabel.mixedTilt(for: video.videoId))
+            }
             // Above the lines under it, so the picture's lower half still opens the channel.
             .zIndex(1)
             // Side by side rather than nested, so a tap on Like doesn't also play the video.
@@ -1504,10 +1501,13 @@ struct VideoRow: View {
 struct VideoStatus {
     /// Dark enough for white text on it.
     static let liveRed = Color(hex: 0xd70015)
+    static let dark = Color(hex: 0x1c1c1e)
 
     let text: String
     let fill: Color
     let ink: Color
+    /// UPCOMING is too wide for a channel's picture: it would cover the text beside it, so it stays on the cover.
+    private(set) var fitsPicture = true
 
     @MainActor
     init?(video: YouTubeVideo, extras: VideoExtras) {
@@ -1521,7 +1521,8 @@ struct VideoStatus {
             ink = isFollowed ? Color.white : Color.black
         } else if extras.isUpcoming {
             text = "UPCOMING"
-            fill = Color(hex: 0x1c1c1e)
+            fitsPicture = false
+            fill = Self.dark
             ink = Color.white
         } else if video.isRecent, isFollowed, extras.progress == nil, WatchPositions.progress(of: video) == nil {
             text = "New"
@@ -1533,7 +1534,8 @@ struct VideoStatus {
     }
 }
 
-/// The video's stickers on its cover's top corners: the status on the left and Downloaded on the right.
+/// The video's stickers on its cover's top corners: Downloaded on the right, and on the left the status,
+/// unless it's on the channel's picture.
 private struct CoverMarks: View {
     let videoId: String
     let status: VideoStatus?
@@ -1543,7 +1545,6 @@ private struct CoverMarks: View {
 
     /// How far they hang over the edge. A card's long-press copy stops 6 points out, so any more would be cut off there.
     private static let overhang: CGFloat = 5
-    private static let tilt = -6.0
     /// DeArrow's corner button is under the status, so the status moves past it.
     private static let deArrowRoom: CGFloat = 40
 
@@ -1560,7 +1561,7 @@ private struct CoverMarks: View {
                     style: isCompact ? .caption2 : .caption
                 )
                 .fixedSize()
-                .rotationEffect(.degrees(Self.tilt))
+                .rotationEffect(.degrees(StickerLabel.tilt))
             }
             // A channel picture on the cover's right edge leaves that corner no room, so both go on the left.
             if !hasRowAvatar { Spacer(minLength: 0) }
@@ -1576,9 +1577,26 @@ private struct CoverMarks: View {
 extension View {
     /// Goes after the cover's corners and notch are cut, or they'd cut the stickers too.
     /// In a sideways row, also use `markRoom` and `takesBackMarkRoom`.
-    func coverMarks(_ videoId: String, status: VideoStatus? = nil, isCompact: Bool = false, hasRowAvatar: Bool = false) -> some View {
-        overlay(alignment: .top) {
-            CoverMarks(videoId: videoId, status: status, isCompact: isCompact, hasRowAvatar: hasRowAvatar)
+    /// `hasPicture` is for cards and `hasRowAvatar` for rows. With either, also use `statusSticker` on the channel's picture.
+    func coverMarks(
+        _ videoId: String, status: VideoStatus? = nil, isCompact: Bool = false, hasPicture: Bool = false, hasRowAvatar: Bool = false
+    ) -> some View {
+        let isOnPicture = (hasPicture || hasRowAvatar) && status?.fitsPicture == true
+        return overlay(alignment: .top) {
+            CoverMarks(videoId: videoId, status: isOnPicture ? nil : status, isCompact: isCompact, hasRowAvatar: hasRowAvatar)
+        }
+    }
+
+    /// LIVE or New as a sticker across the bottom of a channel's picture. Taps go through it to the picture.
+    func statusSticker(_ status: VideoStatus?, size: CGFloat = 10, tilt: Double) -> some View {
+        overlay(alignment: .bottom) {
+            if let status, status.fitsPicture {
+                StickerLabel(text: status.text, fill: status.fill, ink: status.ink, size: size, style: .caption2)
+                    .fixedSize()
+                    .rotationEffect(.degrees(tilt))
+                    .offset(y: Layout.chipSpacing)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -1738,12 +1756,15 @@ struct WatchProgressLine: View {
 /// It's centered on that edge, so rows with it put the duration in the bottom-left corner.
 struct RowAvatar: View {
     let url: String?
+    let videoId: String
+    var status: VideoStatus?
 
     static let size = Layout.avatarSmall
     static let overlap = size / 2 + Layout.rowSpacing
 
     var body: some View {
         Avatar(url: url, size: Self.size)
+            .statusSticker(status, tilt: StickerLabel.mixedTilt(for: videoId))
             .padding(.leading, -Self.overlap)
     }
 }
@@ -1828,6 +1849,8 @@ struct CompactVideoRow: View {
     @Environment(\.showsRowAvatars) private var showsAvatar
     @State private var avatar: String?
 
+    private var status: VideoStatus? { VideoStatus(video: video, extras: extras) }
+
     var body: some View {
         HStack(spacing: Layout.rowSpacing) {
             VideoCover(video: video, maxPixels: 336)
@@ -1841,9 +1864,9 @@ struct CompactVideoRow: View {
                 .clipShape(.rect(cornerRadius: Layout.cardRadius, style: .continuous))
                 .notched(.trailing, isOn: showsAvatar)
                 .videoZoomSource(video.videoId)
-                .coverMarks(video.videoId, status: VideoStatus(video: video, extras: extras), isCompact: true, hasRowAvatar: showsAvatar)
+                .coverMarks(video.videoId, status: status, isCompact: true, hasRowAvatar: showsAvatar)
             if showsAvatar {
-                RowAvatar(url: avatar ?? video.channelAvatarURL)
+                RowAvatar(url: avatar ?? video.channelAvatarURL, videoId: video.videoId, status: status)
                     .padding(.trailing, -Layout.rowSpacing / 2)
             }
             VStack(alignment: .leading, spacing: 2) {

@@ -302,8 +302,6 @@ struct TwitchWatchDetails: View {
     }
 }
 
-/// A live Twitch stream among the videos of a feed: the video card, with LIVE under a ringed picture
-/// and the viewer count where the duration goes.
 /// A live Twitch stream as the same card as a YouTube video, so live streams from both look alike.
 struct TwitchStreamRow: View {
     let channel: TwitchChannel

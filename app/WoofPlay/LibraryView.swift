@@ -827,23 +827,18 @@ struct PlaylistPage: View {
     }
 }
 
-/// A Twitch channel among the YouTube ones: the same row, with LIVE on the picture while it streams.
+/// A Twitch channel among the YouTube ones: the same row, with a LIVE sticker on the picture while it streams.
 private struct TwitchFollowRow: View {
     let follow: TwitchFollow
 
     var body: some View {
         HStack(spacing: Layout.menuRowSpacing) {
             Avatar(url: follow.avatar, size: Layout.avatarMedium)
-                .overlay(alignment: .bottom) {
-                    if follow.live != nil {
-                        Text("LIVE")
-                            .font(.caption2.weight(.heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, Layout.cardSpacing + 1)
-                            .background(.tint, in: .capsule)
-                            .offset(y: Layout.rowPadding)
-                    }
-                }
+                .statusSticker(
+                    follow.live.flatMap { VideoStatus(video: $0.video, extras: VideoExtras()) },
+                    size: 12,
+                    tilt: StickerLabel.mixedTilt(for: follow.id)
+                )
             VStack(alignment: .leading, spacing: Layout.cardSpacing) {
                 Text(follow.name)
                     .font(.body.weight(.semibold))

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftyTube
 
 /// What Woof Recap shows for one period, from the watch log and the account's YouTube history.
@@ -123,6 +124,14 @@ extension RecapBadge.Kind {
         case count(Int, String)
     }
 
+    /// YouTube's history has no hours, speeds, live streams or repeats in one day, so these only count WoofPlay.
+    var onlyCountsWoofPlay: Bool {
+        switch self {
+        case .nightOwl, .earlyBird, .lunchBreak, .insomniac, .timeBender, .onRepeat, .streamSage, .livePup: true
+        default: false
+        }
+    }
+
     /// Shorts add time and days, but not videos or channels: an evening of scrolling would earn most of those.
     var rule: Rule {
         switch self {
@@ -153,13 +162,14 @@ extension RecapBadge.Kind {
     }
 }
 
-/// Adds up the log one record at a time, oldest first, so each badge gets the day it was earned.
+/// Adds up `Recap.combined` one record at a time, oldest first, so each badge gets the day it was earned.
 struct BadgeTally {
     /// Shares need this much watching first, so a single late video can't make a Night Owl.
     private static let shareMinutes = 120
 
     private var earned: [RecapBadge.Kind: Date] = [:]
     private var seconds = 0
+    private var secondsWithHour = 0
     private var shareSeconds: [RecapBadge.Kind: Int] = [:]
     private var liveSeconds = 0
     private var changedSpeed = 0
@@ -188,23 +198,26 @@ struct BadgeTally {
 
     private mutating func add(_ watch: Watch) {
         let date = watch.wallClock
-        let today = Int((date.timeIntervalSince1970 / 86_400).rounded(.down))
-        let hour = Recap.calendar.component(.hour, from: date)
-        startDay(today)
+        startDay(watch.day)
 
         seconds += watch.seconds
         daySeconds += watch.seconds
         raise(.marathon, to: daySeconds / 60)
-        if hour < 5 { shareSeconds[.nightOwl, default: 0] += watch.seconds }
-        if (5..<9).contains(hour) { shareSeconds[.earlyBird, default: 0] += watch.seconds }
-        if (12..<14).contains(hour) { shareSeconds[.lunchBreak, default: 0] += watch.seconds }
+        if watch.hasHour { addHour(Recap.calendar.component(.hour, from: date), of: watch) }
         if Recap.calendar.isDateInWeekend(date) { shareSeconds[.weekendWarrior, default: 0] += watch.seconds }
-        if (3..<5).contains(hour) { lateNights.insert(today) }
         if watch.kind == .live { liveSeconds += watch.seconds }
         if watch.changedSpeed { changedSpeed += 1 }
         if watch.isPlay, watch.kind != .short { addPlay(watch) }
 
         for kind in RecapBadge.Kind.allCases where earned[kind] == nil && isMet(kind) { earned[kind] = date }
+    }
+
+    private mutating func addHour(_ hour: Int, of watch: Watch) {
+        secondsWithHour += watch.seconds
+        if hour < 5 { shareSeconds[.nightOwl, default: 0] += watch.seconds }
+        if (5..<9).contains(hour) { shareSeconds[.earlyBird, default: 0] += watch.seconds }
+        if (12..<14).contains(hour) { shareSeconds[.lunchBreak, default: 0] += watch.seconds }
+        if (3..<5).contains(hour) { lateNights.insert(watch.day) }
     }
 
     private mutating func addPlay(_ watch: Watch) {
@@ -227,10 +240,9 @@ struct BadgeTally {
         raise(.deepDiver, to: channelVideos[channel]?.count ?? 0)
     }
 
-    /// Flying west can bring back the day before, which carries on with the current one.
     private mutating func startDay(_ today: Int) {
-        if let day, today <= day { return }
-        if let day, today == day + 1 { run += 1 } else { run = 1 }
+        guard today != day else { return }
+        run = day == today - 1 ? run + 1 : 1
         day = today
         days += 1
         raise(.streak, to: run)
@@ -259,13 +271,19 @@ struct BadgeTally {
         }
     }
 
+    /// The time a share is part of. Only weekends can be told without the hour.
+    private func shareTotal(_ kind: RecapBadge.Kind) -> Int {
+        kind == .weekendWarrior ? seconds : secondsWithHour
+    }
+
     private func share(_ kind: RecapBadge.Kind) -> Double {
-        seconds > 0 ? Double(shareSeconds[kind] ?? 0) / Double(seconds) : 0
+        let total = shareTotal(kind)
+        return total > 0 ? Double(shareSeconds[kind] ?? 0) / Double(total) : 0
     }
 
     private func isMet(_ kind: RecapBadge.Kind) -> Bool {
         switch kind.rule {
-        case .share(let needed, _): seconds >= Self.shareMinutes * 60 && share(kind) >= needed
+        case .share(let needed, _): shareTotal(kind) >= Self.shareMinutes * 60 && share(kind) >= needed
         case .count(let goal, _): count(kind) >= goal
         }
     }
@@ -275,7 +293,7 @@ struct BadgeTally {
         let text: String
         switch kind.rule {
         case .share(let needed, let label):
-            let minutes = seconds / 60
+            let minutes = shareTotal(kind) / 60
             let hasEnough = minutes >= Self.shareMinutes
             progress = share(kind) / needed * min(1, Double(minutes) / Double(Self.shareMinutes))
             text = hasEnough ? "\(Int(share(kind) * 100))% \(label)" : "\(minutes)/\(Self.shareMinutes) min watched"
@@ -325,21 +343,53 @@ enum Recap {
 
     /// Nil when the log can't be read, which isn't the same as an empty one.
     static func stats(for period: DateInterval) async -> RecapStats? {
-        guard let log = await log(in: ProfileStorage.active) else { return nil }
-        let account = await AccountHistory.watches(since: period.start)
+        let storage = ProfileStorage.active
+        await AccountHistory.shared.wait(for: period.start)
+        guard let log = await log(in: storage) else { return nil }
+        let account = await WatchLog.shared.account(in: storage).page.watches
         return await offMain { stats(log: log, account: account, period: period) }
     }
 
-    /// Every badge as of now. They only count the log, because YouTube's history gives no hours.
+    /// Every badge as of now, from what's saved so far.
     static func badges() async -> [RecapBadge]? {
-        guard let log = await log(in: ProfileStorage.active) else { return nil }
-        return await offMain { BadgeTally.badges(of: log) }
+        let storage = ProfileStorage.active
+        guard let log = await log(in: storage) else { return nil }
+        let account = await WatchLog.shared.account(in: storage).page.watches
+        return await offMain { BadgeTally.badges(of: combined(log: log, account: account)) }
     }
 
     static func hasHistory(in period: DateInterval) async -> Bool {
-        let log = await log(in: ProfileStorage.active) ?? []
-        if log.contains(where: { isInside(period, $0) }) { return true }
-        return await AccountHistory.watches(since: period.start).contains { isInside(period, $0) }
+        if await hasSaved(in: period) { return true }
+        await AccountHistory.shared.wait(for: period.start)
+        return await hasSaved(in: period)
+    }
+
+    private static func hasSaved(in period: DateInterval) async -> Bool {
+        let storage = ProfileStorage.active
+        let log = await log(in: storage) ?? []
+        let account = await WatchLog.shared.account(in: storage).page.watches
+        return log.contains { isInside(period, $0) } || account.contains { isInside(period, $0) }
+    }
+
+    /// The log and YouTube's history in one list, oldest first.
+    static func combined(log: [Watch], account: [Watch]) -> [Watch] {
+        // YouTube's history has this app's videos too, sometimes a day off around midnight. Those only show the day was
+        // a watched one. They're kept, because leaving one out could break a run of days.
+        let known = Set(log.flatMap { watch in (-1...1).map { "\(watch.day + $0)-\(watch.videoId)" } })
+        var timed = Set<String>()
+        var watches = log
+        for var watch in account.sorted(by: { $0.start < $1.start }) {
+            watch.hasHour = false
+            if known.contains("\(watch.day)-\(watch.videoId)") {
+                watch.seconds = 0
+                watch.isPlay = false
+            } else if !timed.insert(watch.videoId).inserted {
+                // A video that's there on several days shows the same progress on all of them.
+                watch.seconds = 0
+            }
+            watches.append(watch)
+        }
+        return watches.sorted { ($0.wallClock, $0.videoId) < ($1.wallClock, $1.videoId) }
     }
 
     private static func log(in storage: String) async -> [Watch]? {
@@ -357,10 +407,8 @@ enum Recap {
     }
 
     static func stats(log: [Watch], account: [Watch], period: DateInterval) -> RecapStats {
-        let mine = log.filter { isInside(period, $0) }
-        // YouTube's history has this app's videos too.
-        let known = Set(mine.map(\.videoId))
-        let watched = mine + account.filter { isInside(period, $0) && !known.contains($0.videoId) }
+        let watched = combined(log: log, account: account.filter { isInside(period, $0) })
+            .filter { isInside(period, $0) && ($0.seconds > 0 || $0.isPlay) }
 
         let length = calendar.dateComponents([.day], from: period.start, to: period.end).day ?? 0
         var weekly = Array(repeating: 0, count: max(1, length / 7))
@@ -369,7 +417,10 @@ enum Recap {
             weekly[min(max(0, day / 7), weekly.count - 1)] += watch.seconds
         }
 
-        let badges = BadgeTally.badges(of: log.filter { $0.wallClock < period.end })
+        let badges = BadgeTally.badges(of: combined(
+            log: log.filter { $0.wallClock < period.end },
+            account: account.filter { $0.wallClock < period.end }
+        ))
         return RecapStats(
             period: period,
             totalMinutes: watched.reduce(0) { $0 + $1.seconds } / 60,
@@ -443,6 +494,16 @@ enum Recap {
         let owl = BadgeTally.badges(of: [watch(20_000, hour: 1, minutes: 130)] + (1..<9).map { watch(20_000 + $0 * 2, minutes: 170, kind: .short) })[0]
         assert(owl.kind == .nightOwl && owl.earnedOn == Date(timeIntervalSince1970: Double(20_000 * day + 3600)))
 
+        // YouTube's history counts for badges that need no hour. This starts on a Friday.
+        let history = combined(log: [], account: (0..<10).map { watch(20_000 + $0, hour: 0, id: "\($0)", minutes: 60) })
+        assert(Set(BadgeTally.badges(of: history).filter(\.isEarned).map(\.kind)) == [.firstSteps, .streak, .weekendWarrior])
+        // A video there on two days is played twice, but its time counts once.
+        let repeated = combined(log: [], account: [watch(20_003), watch(20_000)])
+        assert(repeated.map(\.day) == [20_000, 20_003] && repeated.map(\.seconds) == [600, 0] && repeated.allSatisfy(\.isPlay))
+        // What was watched in this app counts once too, but its day stays.
+        let both = combined(log: [watch(20_000)], account: [watch(20_001)])
+        assert(both.map(\.seconds) == [600, 0] && both.map(\.isPlay) == [true, false])
+
         let period = DateInterval(start: Date(timeIntervalSince1970: Double(20_000 * day)), duration: Double(30 * day))
         let log = [watch(19_999, minutes: 99), watch(20_000, minutes: 20), watch(20_029, id: "b", channel: "B", minutes: 30), watch(20_030, minutes: 99)]
         let account = [watch(20_001, minutes: 50), watch(20_001, id: "c", channel: "C", minutes: 5)]
@@ -454,73 +515,158 @@ enum Recap {
     #endif
 }
 
-/// The account's YouTube history, which also has what was played in other apps. YouTube only says the day and how far each
-/// video got, so these count towards a recap but not towards badges. It's read again for each recap and never saved.
-@MainActor
-enum AccountHistory {
-    private struct Saved {
-        let storage: String
-        let start: Date
-        let loaded: Date
-        let watches: [Watch]
+/// Reads the account's YouTube history, which also has what was played in other apps, and saves it next to the watch log.
+/// The first reading goes back as far as it can. Later ones stop at the days already saved.
+/// YouTube gives the day and how far each video got, so there are no hours, and the time is an estimate.
+@MainActor @Observable
+final class AccountHistory {
+    static let shared = AccountHistory()
+
+    private struct Page {
+        var watches: [Watch] = []
+        /// The oldest day so far. Nil if no day could be read.
+        var day: Date?
+        var next: String?
     }
 
-    private static var saved: Saved?
+    /// Goes up when a reading adds something.
+    private(set) var changes = 0
+    private(set) var isReading = false
+    /// Who Google says is signed in. During a sign-in, the open storage can still be the previous account's.
+    @ObservationIgnored var accountId: String?
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var storage = ""
+    @ObservationIgnored private var finished: Date?
+    /// Every day after this one is saved.
+    @ObservationIgnored private var reached: Date?
+
     private static let lifetime: TimeInterval = 15 * 60
-    // ponytail: a busy month can have more pages than this, so its first days can be missing.
-    private static let maxPages = 8
-    private static let timeLimit = Duration.seconds(10)
+    private static let longestWait: TimeInterval = 10
+    // ponytail: videos on older pages are never read. Keep the last page's token to go further back.
+    private static let maxPages = 200
+    private static let pause = Duration.milliseconds(300)
+    /// Each save writes the whole file. The first pages are saved one by one, because a recap can be waiting for them.
+    private static let pagesPerSave = 10
 
-    /// Empty when YouTube doesn't answer. After the time limit, it's what has arrived.
-    static func watches(since start: Date) async -> [Watch] {
-        let storage = ProfileStorage.active
-        if let saved, saved.storage == storage, saved.start <= start, Date.now.timeIntervalSince(saved.loaded) < lifetime {
-            return saved.watches
-        }
-        guard SearchSettings.recordsWatching, !Connectivity.shared.isOffline else { return [] }
-        let loading = Task { await load(since: start) }
-        let timer = Task {
-            try? await Task.sleep(for: timeLimit)
-            if !Task.isCancelled { loading.cancel() }
-        }
-        let loaded = await loading.value
-        timer.cancel()
-        // Another account's history must not go into this one's recap.
-        guard let loaded, ProfileStorage.active == storage else { return [] }
-        saved = Saved(storage: storage, start: start, loaded: .now, watches: loaded)
-        return loaded
+    /// In English, so the days can be read in any language, and in this time zone, so they start when the phone's days do.
+    private static var requestContext: [String: Any] {
+        ["hl": "en", "timeZone": TimeZone.current.identifier, "utcOffsetMinutes": TimeZone.current.secondsFromGMT() / 60]
     }
 
-    /// Nil if YouTube didn't answer, so the next recap asks again.
-    private static func load(since start: Date) async -> [Watch]? {
+    /// Does nothing while it's reading, or soon after it finished.
+    func start() {
+        let active = ProfileStorage.active
+        guard SearchSettings.recordsWatching, !Connectivity.shared.isOffline, isOpen(active) else { return }
+        if storage == active {
+            if task != nil { return }
+            if let finished, Date.now.timeIntervalSince(finished) < Self.lifetime { return }
+        }
+        task?.cancel()
+        storage = active
+        finished = nil
+        reached = nil
+        isReading = true
+        task = Task {
+            let isComplete = await read(active)
+            // Another account's reading took over.
+            guard !Task.isCancelled else { return }
+            finished = isComplete ? Date.now : nil
+            isReading = false
+            task = nil
+        }
+    }
+
+    /// Starts reading, and gives it a moment to get back past `day`.
+    func wait(for day: Date) async {
+        start()
+        let deadline = Date.now.addingTimeInterval(Self.longestWait)
+        while isReading, Date.now < deadline, !Task.isCancelled {
+            if let reached, reached < day { return }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// Whether the signed-in account owns the open storage. Otherwise, its history would be saved as someone else's.
+    private func isOpen(_ storage: String) -> Bool {
+        guard let accountId, ProfileStorage.active == storage else { return false }
+        return ProfileStorage.owner(of: storage) == accountId
+    }
+
+    /// Returns whether nothing is missing. If it stops early, what it read is kept, and the next one starts from the top.
+    private func read(_ storage: String) async -> Bool {
         let today = Recap.calendar.startOfDay(for: Recap.now)
-        var found: [Watch] = []
-        var seen = Set<String>()
+        let known: Int
+        do {
+            // Days before a deletion aren't kept, so they aren't read either.
+            let cleared = try await WatchLog.shared.page(WatchLog.clearedWeek, in: storage).clearedAt
+            let completeOn = await WatchLog.shared.account(in: storage).completeOn ?? 0
+            known = max(cleared, completeOn)
+        } catch {
+            FileLog.shared.append("recap", "ERROR", "YouTube history wasn't read: \(error.localizedDescription)")
+            return false
+        }
+
         var body: [String: Any] = ["browseId": YouTubeFeeds.history]
-        for page in 0..<maxPages {
-            // In English, so the days can be read in any language.
-            guard let json = try? await YouTubeAPI.post("browse", body: body, language: "en") else {
-                if page == 0 { return nil }
+        var day: Date?
+        var unsaved: [Watch] = []
+        var total = 0
+        var isComplete = false
+        for number in 1...Self.maxPages {
+            if number > 1 { try? await Task.sleep(for: Self.pause) }
+            // Checked again after the answer, because the account can change while waiting for it.
+            guard !Task.isCancelled, isOpen(storage),
+                  let json = try? await YouTubeAPI.post("browse", body: body, context: Self.requestContext),
+                  !Task.isCancelled, isOpen(storage),
+                  // An expired sign-in gets a guest's empty page, which would look like the end.
+                  JSON.first("loggedOut", in: json["responseContext"]) as? Bool != true else { break }
+            let previous = day
+            let page = await offMain { Self.page(in: json, after: previous, today: today) }
+            guard let oldest = page.day else { break }
+            day = oldest
+            unsaved += page.watches
+            total += page.watches.count
+            guard let next = page.next, WatchLog.milliseconds(oldest) >= known, number < Self.maxPages else {
+                isComplete = true
                 break
             }
-            let (watched, next) = await offMain { (watches(in: json, today: today), FeedParser.continuation(in: json)) }
-            // A video that's there twice has the same progress both times.
-            found += watched.filter { seen.insert($0.videoId).inserted }
-            guard let next, let oldest = watched.map(\.wallClock).min(), oldest >= start else { break }
             body = ["continuation": next]
+            if number <= Self.pagesPerSave || number.isMultiple(of: Self.pagesPerSave) {
+                guard await save(unsaved, completeOn: nil, in: storage) else { return false }
+                unsaved = []
+                if !Task.isCancelled { reached = oldest }
+            }
         }
-        FileLog.shared.append("recap", "INFO", "YouTube history: \(found.count) videos")
-        return found
+        let isSaved = await save(unsaved, completeOn: isComplete ? WatchLog.milliseconds(today) : nil, in: storage)
+        let result = day == nil ? "no days could be read" : isComplete ? "complete" : "stopped early"
+        FileLog.shared.append("recap", "INFO", "YouTube history: \(total) videos, \(result)")
+        return isComplete && isSaved
     }
 
-    /// Each section of the page is one day.
-    nonisolated private static func watches(in json: [String: Any], today: Date) -> [Watch] {
+    private func save(_ watches: [Watch], completeOn: Int?, in storage: String) async -> Bool {
+        do {
+            if try await WatchLog.shared.saveAccount(watches, completeOn: completeOn, in: storage) { changes += 1 }
+            return true
+        } catch {
+            FileLog.shared.append("recap", "ERROR", "YouTube history wasn't saved: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Each section of the page is one day. One without a heading carries on with the day before it, such as after a page ends.
+    nonisolated private static func page(in json: [String: Any], after previous: Date?, today: Date) -> Page {
         var sections: [[String: Any]] = []
         collect(json, into: &sections)
-        return sections.flatMap { section -> [Watch] in
-            guard let title = JSON.text(JSON.first("title", in: section["header"])), let day = day(title, today: today) else { return [] }
-            return FeedParser.items(in: ["contents": section["contents"] ?? []]).compactMap { watch($0, on: day) }
+        var page = Page(day: previous, next: FeedParser.continuation(in: json))
+        for section in sections {
+            if let title = JSON.text(JSON.first("title", in: section["header"])) {
+                guard let found = Self.day(title, today: today) else { continue }
+                page.day = found
+            }
+            guard let day = page.day else { continue }
+            let items = FeedParser.items(in: ["contents": section["contents"] ?? [Any]()])
+            page.watches += items.compactMap { watch($0, on: day) }
         }
+        return page
     }
 
     nonisolated private static func collect(_ node: Any, into sections: inout [[String: Any]]) {
@@ -538,14 +684,14 @@ enum AccountHistory {
               let length = video.durationSeconds, let progress = extras.progress else { return nil }
         let seconds = Int(Double(length) * progress)
         guard seconds >= min(30, length / 2), seconds > 0 else { return nil }
-        // The hour isn't known, and noon stays inside the day.
+        // The start of the day, because the hour isn't known. Every reading gives the same video the same record.
         return Watch(
-            start: WatchLog.milliseconds(day) + 12 * 3600 * 1000, zone: 0, videoId: video.videoId, title: video.title,
+            start: WatchLog.milliseconds(day), zone: 0, videoId: video.videoId, title: video.title,
             channel: video.channelTitle, avatar: video.channelAvatarURL, kind: .video, seconds: seconds
         )
     }
 
-    /// Reads "Today", "Yesterday", "Monday", "Nov 3" and "Nov 3, 2025".
+    /// Reads "Today", "Yesterday", "Monday", "Nov 3" and "Nov 3, 2025", also with the day first.
     nonisolated static func day(_ title: String, today: Date) -> Date? {
         let calendar = Recap.calendar
         func daysAgo(_ days: Int) -> Date? { calendar.date(byAdding: .day, value: -days, to: today) }
@@ -558,13 +704,14 @@ enum AccountHistory {
             let back = (calendar.component(.weekday, from: today) - 1 - weekday + 7) % 7
             return daysAgo(back == 0 ? 7 : back)
         }
-        formatter.dateFormat = "MMM d, yyyy"
-        if let date = formatter.date(from: title) { return date }
         // Without a year, it's the last time that day came round.
         let year = calendar.component(.year, from: today)
-        return [year, year - 1]
-            .compactMap { formatter.date(from: "\(title), \($0)") }
-            .first { $0 <= today }
+        for (format, separator) in [("MMM d, yyyy", ", "), ("d MMM yyyy", " ")] {
+            formatter.dateFormat = format
+            let titles = [title, "\(title)\(separator)\(year)", "\(title)\(separator)\(year - 1)"]
+            if let date = titles.compactMap({ formatter.date(from: $0) }).first(where: { $0 <= today }) { return date }
+        }
+        return nil
     }
 
     #if DEBUG
@@ -575,12 +722,16 @@ enum AccountHistory {
         assert(back("Today") == 0 && back("Yesterday") == 1)
         assert(back("Monday") == 3 && back("Thursday") == 7)
         assert(back("Oct 1") == 2 && back("Oct 4") == 365 && back("Oct 3, 2023") == 366)
+        assert(back("1 Oct") == 2 && back("3 Oct 2023") == 366)
         assert(back("Watch history") == nil)
 
         let header: [String: Any] = ["itemSectionHeaderRenderer": ["title": ["runs": [["text": "Yesterday"]]]]]
         var sections: [[String: Any]] = []
         collect(["contents": [["itemSectionRenderer": ["header": header, "contents": [Any]()]]]], into: &sections)
         assert(sections.count == 1 && JSON.text(JSON.first("title", in: sections[0]["header"])) == "Yesterday")
+        let headed = page(in: ["itemSectionRenderer": ["header": header]], after: nil, today: today)
+        let unheaded = page(in: ["itemSectionRenderer": [String: Any]()], after: headed.day, today: today)
+        assert(headed.day == today.addingTimeInterval(-86_400) && unheaded.day == headed.day)
     }
     #endif
 }

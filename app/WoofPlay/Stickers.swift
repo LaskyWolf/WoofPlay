@@ -166,6 +166,18 @@ struct StickerLabel: View {
     let size: CGFloat
     let style: Font.TextStyle
 
+    /// How far one leans when it's stuck on a cover or the player, in degrees.
+    static let tilt = -6.0
+    /// On channel pictures they lean both ways, as if stuck on by hand.
+    private static let mixedTilts: [Double] = [-8, 5, -4, 8, -6, 3, -3, 6]
+
+    /// The same ID always leans the same way, so a sticker doesn't move while scrolling or between launches
+    /// (`hashValue` changes per launch).
+    static func mixedTilt(for id: String) -> Double {
+        let sum = id.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return mixedTilts[sum % mixedTilts.count]
+    }
+
     var body: some View {
         Text(text)
             .font(.bricolage(size, relativeTo: style))

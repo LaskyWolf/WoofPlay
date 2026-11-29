@@ -80,20 +80,21 @@ struct YouTubeAPIError: LocalizedError {
 /// SwiftyTube keeps its generic POST internal, so endpoints it has no method
 /// for are sent from here with the same headers as its WEB client.
 enum YouTubeAPI {
-    /// Answers in the phone's language, unless `language` asks for one that the app can read.
-    static func post(_ endpoint: String, body: [String: Any], language: String? = nil) async throws -> [String: Any] {
+    /// Answers in the phone's language. `context` adds to what YouTube is told about the app, or replaces parts of it.
+    static func post(_ endpoint: String, body: [String: Any], context: [String: Any] = [:]) async throws -> [String: Any] {
         let auth = await InnerTubeClient.woofplay.currentAuth()
         let client = YouTubeClient.web
 
         var clientContext: [String: Any] = [
             "clientName": client.clientName,
             "clientVersion": client.clientVersion,
-            "hl": language ?? Locale.current.language.languageCode?.identifier ?? "en",
+            "hl": Locale.current.language.languageCode?.identifier ?? "en",
             "gl": Locale.current.region?.identifier ?? "US",
             "userAgent": client.userAgent,
             "platform": "DESKTOP"
         ]
         clientContext["visitorData"] = auth.visitorData
+        clientContext.merge(context) { $1 }
         var payload = body
         var user: [String: Any] = ["lockedSafetyMode": false]
         // Without this, an account with several channels answers as its main channel.

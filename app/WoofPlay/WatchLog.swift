@@ -24,6 +24,8 @@ struct Watch: Codable, Equatable, Identifiable, Sendable {
     var changedSpeed = false
     /// False for the later hours of a viewing, which add time but aren't another play.
     var isPlay = true
+    /// False for a video from YouTube's history, which only gives the day. It isn't saved, so old records still open.
+    var hasHour = true
 
     // Short, because every record repeats them.
     private enum CodingKeys: String, CodingKey {
@@ -35,6 +37,9 @@ struct Watch: Codable, Equatable, Identifiable, Sendable {
 
     /// What the phone's clock showed, to be read with a GMT calendar.
     var wallClock: Date { Date(timeIntervalSince1970: Double(start) / 1000 + Double(zone)) }
+
+    /// Whole days since 1970 on that clock.
+    var day: Int { Int((wallClock.timeIntervalSince1970 / 86_400).rounded(.down)) }
 
     /// A title or channel can arrive after the time stops growing, so they settle a draw the same way on every device.
     fileprivate func isFuller(than other: Watch) -> Bool {
@@ -75,6 +80,13 @@ struct WatchLogPage: Codable, Equatable, Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(self)
     }
+}
+
+/// What was read from an account's YouTube history. Every device reads its own, so it never syncs.
+struct AccountPage: Codable, Equatable, Sendable {
+    var page = WatchLogPage()
+    /// The last day a reading got to the end, or to days already here. Nothing before it is missing.
+    var completeOn: Int?
 }
 
 /// What was watched, which Woof Recap and its badges are worked out from: a file for each week, in a folder for each account.
@@ -128,6 +140,11 @@ actor WatchLog {
             let kept = try page(other, in: storage).merged(with: WatchLogPage(), clearedAt: cleared)
             try save(kept, week: other, in: storage)
         }
+        if FileManager.default.fileExists(atPath: accountFile(storage).path) {
+            var account = account(in: storage)
+            account.page = account.page.merged(with: WatchLogPage(), clearedAt: cleared)
+            try save(account, in: storage)
+        }
         // Files that were set aside hold deleted records too.
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where !name.hasSuffix(".json") {
             try FileManager.default.removeItem(at: folder.appending(path: name))
@@ -167,6 +184,33 @@ actor WatchLog {
         return WatchLogPage()
     }
 
+    /// Empty if its file can't be read, because YouTube still has everything in it.
+    func account(in storage: String) -> AccountPage {
+        guard let data = try? Data(contentsOf: accountFile(storage)),
+              let account = try? JSONDecoder().decode(AccountPage.self, from: data),
+              account.page.format == WatchLogPage.currentFormat else { return AccountPage() }
+        return account
+    }
+
+    /// Returns whether it added anything. Days up to the last deletion stay out.
+    func saveAccount(_ watches: [Watch], completeOn: Int?, in storage: String) throws -> Bool {
+        let cleared = try page(Self.clearedWeek, in: storage).clearedAt
+        let old = account(in: storage)
+        var read = WatchLogPage()
+        read.watches = watches
+        var new = old
+        new.page = old.page.merged(with: read, clearedAt: cleared)
+        new.completeOn = completeOn ?? old.completeOn
+        guard new != old else { return false }
+        try save(new, in: storage)
+        return new.page != old.page
+    }
+
+    private func save(_ account: AccountPage, in storage: String) throws {
+        try FileManager.default.createDirectory(at: folder(storage), withIntermediateDirectories: true)
+        try JSONEncoder().encode(account).write(to: accountFile(storage), options: .atomic)
+    }
+
     private func save(_ page: WatchLogPage, week: Int, in storage: String) throws {
         try FileManager.default.createDirectory(at: folder(storage), withIntermediateDirectories: true)
         try page.encoded().write(to: file(week, storage), options: .atomic)
@@ -178,6 +222,11 @@ actor WatchLog {
 
     private func file(_ week: Int, _ storage: String) -> URL {
         folder(storage).appending(path: "\(week).json")
+    }
+
+    /// Its name isn't a number, so it's not one of the weeks.
+    private func accountFile(_ storage: String) -> URL {
+        folder(storage).appending(path: "YouTube.json")
     }
 
     static func milliseconds(_ date: Date) -> Int {
@@ -228,6 +277,16 @@ actor WatchLog {
         try? await log.clear("x", at: Date(timeIntervalSince1970: Double(second.start) / 1000 + 1))
         let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
         assert(names?.allSatisfy { $0.hasSuffix(".json") } == true)
+        // What comes from YouTube stays out of the log, and goes when the log is cleared.
+        let added = try? await log.saveAccount([first], completeOn: nil, in: "y")
+        let addedAgain = try? await log.saveAccount([first], completeOn: 5, in: "y")
+        let account = await log.account(in: "y")
+        let logged = try? await log.all(in: "y")
+        assert(added == true && addedAgain == false && logged == [])
+        assert(account.page.watches == [first] && account.completeOn == 5)
+        try? await log.clear("y")
+        let cleared = await log.account(in: "y")
+        assert(cleared.page.watches.isEmpty && cleared.completeOn == 5)
     }
     #endif
 }

@@ -277,10 +277,12 @@ struct WatchPage: View {
                 }
                 if router.isLive {
                     LiveTag(player: router.player)
+                        // Half over the video's lower edge on the page; inside the picture in full screen.
+                        .alignmentGuide(.bottom) { [isFullscreen] tag in
+                            isFullscreen ? tag.height + Layout.screenPadding : tag.height / 2
+                        }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                         .padding(.leading, Layout.screenPadding)
-                        // Half over the video's lower edge on the page; inside the picture in full screen.
-                        .offset(y: isFullscreen ? -Layout.screenPadding : LiveTag.height / 2)
                         .allowsHitTesting(false)
                 }
             }
@@ -959,24 +961,26 @@ private struct PlayerProgress: View {
     }
 }
 
-/// LIVE, in the accent colour, at the same place on every live stream.
+/// The LIVE sticker, at the same place on every live stream.
 struct LiveTag: View {
     @ObservedObject var player: MpvPlayer
-    static let height: CGFloat = 24
     /// Behind by less than this still counts as live: a short stall isn't worth a warning.
     static let lagTolerance: Double = 5
 
     private var isBehind: Bool { player.liveDelay >= Self.lagTolerance }
 
     var body: some View {
-        // Grey and with the time it trails by, like YouTube's own tag once you fall behind.
-        Text(isBehind ? "LIVE −\(player.liveDelay.clockText)" : "LIVE")
-            .font(.caption.weight(.heavy).monospacedDigit())
-            .foregroundStyle(.white)
-            .padding(.horizontal, Layout.chipSpacing)
-            .frame(height: Self.height)
-            .background(isBehind ? AnyShapeStyle(Color.black.opacity(0.6)) : AnyShapeStyle(.tint), in: .capsule)
-            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+        // Dark and with the time it trails by, like YouTube's own tag once you fall behind.
+        StickerLabel(
+            text: isBehind ? "LIVE −\(player.liveDelay.clockText)" : "LIVE",
+            fill: isBehind ? VideoStatus.dark : VideoStatus.liveRed,
+            ink: .white,
+            size: 16,
+            style: .caption
+        )
+            .monospacedDigit()
+            .fixedSize()
+            .rotationEffect(.degrees(StickerLabel.tilt), anchor: .leading)
             .animation(.easeOut(duration: 0.2), value: isBehind)
             .accessibilityLabel(isBehind ? "Live, \(Int(player.liveDelay)) seconds behind. Double tap the right side to catch up." : "Live")
     }
@@ -1508,6 +1512,7 @@ private struct UpNextPanel: View {
     private func card(_ video: YouTubeVideo) -> some View {
         let hasAvatar = video.channelAvatarURL != nil
         let inset = hasAvatar ? CoverNotch.textInset : Layout.chipSpacing
+        let status = VideoStatus(video: video, extras: VideoExtras())
         return VStack(alignment: .leading, spacing: 0) {
             VideoCover(video: video, maxPixels: 600)
                 .aspectRatio(Layout.videoAspect, contentMode: .fit)
@@ -1520,10 +1525,11 @@ private struct UpNextPanel: View {
                 }
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
                 .notched(isOn: hasAvatar)
-                .coverMarks(video.videoId, status: VideoStatus(video: video, extras: VideoExtras()), isCompact: true)
+                .coverMarks(video.videoId, status: status, isCompact: true, hasPicture: hasAvatar)
                 .notchAvatar {
                     if hasAvatar {
                         Avatar(url: video.channelAvatarURL, size: CoverNotch.size)
+                            .statusSticker(status, tilt: StickerLabel.mixedTilt(for: video.videoId))
                     }
                 }
             Text(video.channelTitle ?? "")
