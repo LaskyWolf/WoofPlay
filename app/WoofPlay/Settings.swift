@@ -137,9 +137,6 @@ struct SettingsView: View {
                 settingsRow("Player", icon: "play.circle") { PlayerSettingsView() }
                 settingsRow("Downloads", icon: "arrow.down.to.line") { DownloadSettingsView() }
             }
-            Section("Sync") {
-                settingsRow("Sync", icon: "arrow.triangle.2.circlepath") { SyncSettingsView() }
-            }
             Section("Privacy") {
                 settingsRow("Privacy", icon: "hand.raised") { PrivacySettingsView() }
             }
@@ -167,7 +164,8 @@ struct SettingsView: View {
     }
 }
 
-/// Woof Music's account page, with the accounts saved on this phone.
+/// Woof Music's account page: picture, name and email, Woof Recap, the badges, Recap Sync,
+/// the accounts saved on this phone and the app's version.
 private struct ProfileView: View {
     @EnvironmentObject private var session: Session
     @Environment(Router.self) private var router
@@ -211,6 +209,11 @@ private struct ProfileView: View {
                 }
             }
             RecapSections(shelf: recap)
+            Section {
+                SyncCodeCard()
+            } header: {
+                Text("Sync")
+            }
             Section {
                 ForEach(session.accounts) { saved in
                     Button {

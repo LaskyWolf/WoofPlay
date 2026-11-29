@@ -438,8 +438,8 @@ struct PupTag: View {
         case .missing:
             Text("No code yet").font(.system(size: 22, weight: .bold))
         case .code(let code):
-            // Two groups on each line. The tag is a drawing, so its size doesn't follow the text size; Settings has the code too.
-            Text(verbatim: "\(code.prefix(9))\n\(code.suffix(9))")
+            // The tag is a drawing, so its size doesn't follow the text size; Settings has the code too.
+            Text(verbatim: SyncAccount.onTwoLines(code))
                 .font(.bricolage(fixedSize: 31))
                 .monospacedDigit()
                 .tracking(0.5)

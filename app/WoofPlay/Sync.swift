@@ -148,6 +148,9 @@ final class SyncAccount {
             .joined(separator: "-")
     }
 
+    /// Two groups on each line.
+    static func onTwoLines(_ code: String) -> String { "\(code.prefix(9))\n\(code.suffix(9))" }
+
     /// Read out one character at a time.
     static func spoken(_ code: String) -> String {
         "Sync code, " + code.filter { $0 != "-" }.map(String.init).joined(separator: " ")
@@ -161,6 +164,7 @@ final class SyncAccount {
         assert(normalized("W00F-DEM0-C0DE-2026-7") == nil)
         assert(normalized(String(repeating: "é", count: length)) == nil)
         assert(spoken("A1-B2") == "Sync code, A 1 B 2")
+        assert(onTwoLines("W00F-DEM0-C0DE-2026") == "W00F-DEM0\nC0DE-2026")
     }
 }
 
@@ -181,7 +185,7 @@ extension View {
             Button("Make a New Code", action: onMake)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("One code works in every Woof app. In Woof Music, it’s in Settings › Settings Sync. A new code would be separate from that one.")
+            Text("One code works in every Woof app. To find it in Woof Music, open Settings, tap your account, then Settings Sync. A new code would be separate from that one.")
         }
     }
 
@@ -224,7 +228,7 @@ private struct SaveCodeSheet: UIViewControllerRepresentable {
     }
 }
 
-/// Settings › Sync: shows and saves the code, makes one, or takes one from another Woof app.
+/// Settings › the account page › Recap Sync: shows and saves the code, makes one, or takes one from another Woof app.
 struct SyncSettingsView: View {
     @State private var entry = ""
     @State private var work: Work?
@@ -285,10 +289,10 @@ struct SyncSettingsView: View {
             } header: {
                 Text(sync.code == nil ? "Already Have a Code?" : "Use Another Code")
             } footer: {
-                Text("If another Woof app has a different code, use one of them in both. In Woof Music, it’s in Settings › Settings Sync.")
+                Text("If another Woof app has a different code, use one of them in both. To find it in Woof Music, open Settings, tap your account, then Settings Sync.")
             }
         }
-        .navigationTitle("Sync")
+        .navigationTitle("Recap Sync")
         .navigationBarTitleDisplayMode(.inline)
         .newCodeAlert(isPresented: $asksForCode, onUse: { isEntering = true }, onMake: makeCode)
         .alert("Replace your lost code?", isPresented: $confirmsNew) {
@@ -309,12 +313,7 @@ struct SyncSettingsView: View {
     private var status: some View {
         Section {
             LabeledContent("Recap and Badges") {
-                switch watchSync.state {
-                case .idle: Text("Not Synced Yet")
-                case .syncing: ProgressView()
-                case .synced(let date): Text("Synced at \(date.formatted(date: .omitted, time: .shortened))")
-                case .failed: Text("Not Synced")
-                }
+                if watchSync.state == .syncing { ProgressView() } else { Text(watchSync.summary) }
             }
             Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { watchSync.start(force: true) }
                 .disabled(watchSync.state == .syncing)
@@ -327,7 +326,10 @@ struct SyncSettingsView: View {
     }
 
     private func makeCode() {
-        run(.making) { _ = try await sync.makeCode() } failed: { makeError = $0 }
+        run(.making) {
+            _ = try await sync.makeCode()
+            isCopied = false
+        } failed: { makeError = $0 }
     }
 
     private func workingButton(_ title: String, _ kind: Work, action: @escaping () -> Void) -> some View {
@@ -378,6 +380,80 @@ struct SyncSettingsView: View {
                 failed(error.localizedDescription)
             }
             work = nil
+        }
+    }
+}
+
+extension WatchSync {
+    var summary: String {
+        switch state {
+        case .idle: "Not Synced Yet"
+        case .syncing: "Syncing…"
+        case .synced(let date): "Synced \(date.formatted(date: .abbreviated, time: .shortened))"
+        case .failed: "Not Synced"
+        }
+    }
+}
+
+/// Woof Music's way to the sync page: a list row that shows the code, in the gold of the pup's name tag.
+struct SyncCodeCard: View {
+    private let account = SyncAccount.shared
+    private let sync = WatchSync.shared
+
+    private var status: (text: String, isProblem: Bool) {
+        if account.code == nil { return ("Make a code, or use the one from another Woof app.", false) }
+        if account.isLost { return ("This code no longer works. Tap to replace it.", true) }
+        if case .failed = sync.state { return (sync.summary, true) }
+        return (sync.summary, false)
+    }
+
+    var body: some View {
+        NavigationLink {
+            SyncSettingsView()
+        } label: {
+            VStack(alignment: .leading, spacing: Layout.cardSpacing) {
+                HStack(spacing: Layout.chipSpacing) {
+                    // Not the sync arrows: Check for Updates has them, further down the page.
+                    Image(systemName: "icloud")
+                        .accessibilityHidden(true)
+                    Text("Recap Sync")
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.semibold))
+                codeText
+                    .font(.bricolage(34, relativeTo: .largeTitle))
+                    .monospacedDigit()
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.5)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if status.isProblem {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .accessibilityHidden(true)
+                    }
+                    Text(status.text)
+                }
+                .font(.subheadline)
+            }
+            .foregroundStyle(PupShape.nose)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Layout.cardSpacing)
+            .contentShape(.rect)
+        }
+        // The list's own arrow is too faint on gold, so the card has one.
+        .navigationLinkIndicatorVisibility(.hidden)
+        .listRowBackground(PupShape.gold)
+    }
+
+    @ViewBuilder
+    private var codeText: some View {
+        if let code = account.code {
+            Text(verbatim: SyncAccount.onTwoLines(code))
+                .accessibilityLabel(SyncAccount.spoken(code))
+        } else {
+            Text("No code yet")
         }
     }
 }
