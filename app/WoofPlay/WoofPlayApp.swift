@@ -69,6 +69,9 @@ struct WoofPlayApp: App {
                 UMP.selfCheck()
                 ChannelBell.selfCheck()
                 SyncAccount.selfCheck()
+                SyncBox.selfCheck()
+                Recap.selfCheck()
+                await WatchLog.selfCheck()
                 #endif
             }
             .alert("Session Expired", isPresented: $session.isExpired) {
@@ -234,7 +237,8 @@ struct RootTabs: View {
             .routerPresentations(router, isActive: !router.isExpanded)
             .task { await Subscriptions.shared.load() }
             .task { await AppUpdate.shared.check() }
-            .task { await SyncAccount.shared.keepAlive() }
+            // Also after a new code.
+            .task(id: SyncAccount.shared.code) { WatchSync.shared.start() }
             // Waits here because a link can arrive while the app is still restoring the sign-in.
             .task(id: router.pendingLink) {
                 guard let link = router.pendingLink else { return }
@@ -244,6 +248,8 @@ struct RootTabs: View {
             .onChange(of: scenePhase) {
                 router.sceneChanged(isBackground: scenePhase == .background)
                 if scenePhase == .active { router.sceneBecameActive() }
+                // Leaving the app sends what was just watched, and coming back gets what other devices sent.
+                if scenePhase != .inactive { WatchSync.shared.start() }
             }
     }
 

@@ -18,6 +18,7 @@ enum Layout {
     static let artMedium: CGFloat = 115
     static let cardRadius: CGFloat = 8
     static let sheetRadius: CGFloat = 16
+    static let homeCardRadius: CGFloat = 18
     static let menuRowSpacing: CGFloat = 14
     static let sectionGap: CGFloat = 16
     static let artSmall: CGFloat = 60

@@ -133,7 +133,7 @@ final class Session: ObservableObject {
         if let id = currentAccountId { openStorage(of: id) }
     }
 
-    /// Moves the app to the account's downloads and watch positions.
+    /// Moves the app to the account's downloads, watch positions and watch log.
     private func openStorage(of accountId: String) {
         let storage = ProfileStorage.claim(for: accountId)
         guard storage != ProfileStorage.active else { return }

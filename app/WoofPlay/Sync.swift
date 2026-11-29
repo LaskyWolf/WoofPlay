@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftyTube
 
 enum SyncError: LocalizedError {
-    case badCode, unknownCode, noAnswer, keychain
+    case badCode, unknownCode, noAnswer, keychain, tooLarge, busy, unreadable
 
     var errorDescription: String? {
         switch self {
@@ -10,6 +10,9 @@ enum SyncError: LocalizedError {
         case .unknownCode: "Woof Cloud doesn’t know this code. Check it and try again."
         case .noAnswer: "Woof Cloud didn’t answer. Check your internet connection, then try again."
         case .keychain: "WoofPlay couldn’t use this iPhone’s Keychain. Restart your iPhone, then try again."
+        case .tooLarge: "One week of your recap history is too big for Woof Cloud. It’s still on this iPhone, and the other weeks synced."
+        case .busy: "Another device kept syncing at the same time. Try again in a minute."
+        case .unreadable: "WoofPlay couldn’t read some of your synced data, so it left it alone. Update WoofPlay on all your devices, then try again."
         }
     }
 }
@@ -22,6 +25,8 @@ final class SyncAccount {
 
     /// Written as XXXX-XXXX-XXXX-XXXX.
     private(set) var code: String?
+    /// Woof Cloud doesn't know the code any more, so what was synced with it is gone.
+    private(set) var isLost = false
 
     @ObservationIgnored private var making: Task<String, Error>?
     /// A new code the Keychain refused. Trying again saves this one instead of making another account.
@@ -29,12 +34,10 @@ final class SyncAccount {
 
     private static let store = SecureStore(service: "com.laskywolf.woofplay.sync")
     private static let codeKey = "code"
-    private static let lastUseKey = "syncLastUse"
     private static let server = URL(string: "https://woof-cloud.wolflasky.workers.dev/api/sync")!
     /// Keeps no cookies, and nothing on the phone's storage: one answer holds the code.
     private static let network = URLSession(configuration: .ephemeral)
     private static let timeout: TimeInterval = 15
-    private static let keepAlivePause: TimeInterval = 7 * 24 * 60 * 60
     private static let length = 16
 
     private struct NewAccount: Decodable {
@@ -45,7 +48,7 @@ final class SyncAccount {
         code = try? Self.savedCode()
     }
 
-    /// The saved code, or a new one from Woof Cloud. Every request makes an account there,
+    /// The saved code, or a new one from Woof Cloud if there's none or it's lost. Every request makes an account there,
     /// so a second call waits for the first, and closing the page doesn't stop it.
     func makeCode() async throws -> String {
         if let making { return try await making.value }
@@ -57,18 +60,20 @@ final class SyncAccount {
 
     private func makeAndSave() async throws -> String {
         // Asks the Keychain again: if it can't be read, a new code must not replace one that may be in it.
-        if let saved = try Self.savedCode() {
+        // Only a lost code can be replaced.
+        let lost = isLost ? code : nil
+        if let saved = try Self.savedCode(), saved != lost {
             code = saved
             return saved
         }
         if unsaved == nil {
-            let data = try await send("accounts", method: "POST")
+            let data = try await send("accounts", method: "POST").data
             guard let answer = try? JSONDecoder().decode(NewAccount.self, from: data),
                   let new = Self.normalized(answer.code) else { throw SyncError.noAnswer }
             unsaved = new
         }
         // Someone who went back may have entered their own code while this one was being made.
-        if let code { return code }
+        if let code, code != lost { return code }
         guard let new = unsaved else { throw SyncError.noAnswer }
         try save(new)
         unsaved = nil
@@ -82,13 +87,9 @@ final class SyncAccount {
         try save(typedCode)
     }
 
-    /// Woof Cloud deletes an account that no app has used for 6 months, and any request counts as use.
-    // ponytail: doesn't notice an account that's already deleted, and nothing is stored there yet. Syncing must handle that 401.
-    func keepAlive() async {
-        let lastUse = UserDefaults.standard.object(forKey: Self.lastUseKey) as? Date ?? .distantPast
-        guard let code, Date.now.timeIntervalSince(lastUse) > Self.keepAlivePause else { return }
-        guard (try? await send("blobs", code: code)) != nil else { return }
-        UserDefaults.standard.set(Date.now, forKey: Self.lastUseKey)
+    /// Syncing finds out. The answer may be about a code that's been replaced since.
+    func markLost(_ isLost: Bool, code: String) {
+        if code == self.code { self.isLost = isLost }
     }
 
     private func save(_ new: String) throws {
@@ -98,8 +99,7 @@ final class SyncAccount {
             throw SyncError.keychain
         }
         code = new
-        // The pause belongs to the code before this one.
-        UserDefaults.standard.removeObject(forKey: Self.lastUseKey)
+        isLost = false
     }
 
     private static func savedCode() throws -> String? {
@@ -112,17 +112,25 @@ final class SyncAccount {
         }
     }
 
-    private func send(_ path: String, method: String = "GET", code: String? = nil) async throws -> Data {
+    /// Throws for every status that isn't a success or in `accepted`.
+    func send(
+        _ path: String, method: String = "GET", code: String? = nil, body: Data? = nil, accepting accepted: Set<Int> = []
+    ) async throws -> (data: Data, status: Int) {
         var request = URLRequest(url: Self.server.appending(path: path))
         request.httpMethod = method
         request.timeoutInterval = Self.timeout
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         if let code { request.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization") }
         // No redirects, so the code can't be sent on to another server.
         guard let (data, response) = try? await Self.network.data(for: request, delegate: NoRedirects()),
               let status = (response as? HTTPURLResponse)?.statusCode else { throw SyncError.noAnswer }
+        if (200..<300).contains(status) || accepted.contains(status) { return (data, status) }
         switch status {
-        case 200..<300: return data
         case 401: throw SyncError.unknownCode
+        case 413: throw SyncError.tooLarge
         default: throw SyncError.noAnswer
         }
     }
@@ -211,9 +219,11 @@ struct SyncSettingsView: View {
     @State private var isSaving = false
     @State private var isCopied = false
     @State private var confirmsChange = false
+    @State private var confirmsNew = false
     @State private var makeError: String?
     @State private var entryError: String?
     private let sync = SyncAccount.shared
+    private let watchSync = WatchSync.shared
 
     private enum Work {
         case making, checking
@@ -235,17 +245,19 @@ struct SyncSettingsView: View {
                         UIPasteboard.general.string = code
                         isCopied = true
                     }
+                    if sync.isLost { workingButton("Make a New Code", .making) { confirmsNew = true } }
                 } else {
-                    workingButton("Make a Code", .making) {
-                        run(.making) { _ = try await sync.makeCode() } failed: { makeError = $0 }
-                    }
+                    workingButton("Make a Code", .making, action: makeCode)
                 }
                 if let makeError { errorRow(makeError) }
             } header: {
                 Text("Your Sync Code")
             } footer: {
-                Text("Your settings don’t sync yet. Keep the code for when they do. Anyone who has it can open your synced data, and if you lose it, nobody can get it back for you. Woof Cloud deletes a code that no Woof app has used for 6 months.")
+                Text(sync.isLost
+                    ? "Woof Cloud doesn’t know this code any more. Your recap history is still on this iPhone. Make a new code to sync it again, then enter that code on your other devices."
+                    : "Anyone who has this code can open your synced data, and if you lose it, nobody can get it back for you. Woof Cloud deletes a code that no Woof app has used for 6 months.")
             }
+            if sync.code != nil { status }
             Section {
                 TextField("XXXX-XXXX-XXXX-XXXX", text: $entry)
                     .font(.body.monospaced())
@@ -263,6 +275,12 @@ struct SyncSettingsView: View {
         }
         .navigationTitle("Sync")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Replace your lost code?", isPresented: $confirmsNew) {
+            Button("Cancel", role: .cancel) {}
+            Button("Make a New Code", action: makeCode)
+        } message: {
+            Text("WoofPlay won’t keep the old one. If another Woof app has a newer code, use that one instead.")
+        }
         .saveCodeSheet(isPresented: $isSaving, code: sync.code) {}
         .alert("Replace your sync code?", isPresented: $confirmsChange) {
             Button("Cancel", role: .cancel) {}
@@ -270,6 +288,30 @@ struct SyncSettingsView: View {
         } message: {
             Text("Save your current code first. WoofPlay won’t keep it, and nobody can get it back for you.")
         }
+    }
+
+    private var status: some View {
+        Section {
+            LabeledContent("Recap and Badges") {
+                switch watchSync.state {
+                case .idle: Text("Not Synced Yet")
+                case .syncing: ProgressView()
+                case .synced(let date): Text("Synced at \(date.formatted(date: .omitted, time: .shortened))")
+                case .failed: Text("Not Synced")
+                }
+            }
+            Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { watchSync.start(force: true) }
+                .disabled(watchSync.state == .syncing)
+            if case .failed(let message) = watchSync.state { errorRow(message) }
+        } header: {
+            Text("What Syncs")
+        } footer: {
+            Text("Your recap history, which your badges come from, syncs for the account you’re using on every device with this code. It’s encrypted before it leaves your iPhone. Settings, downloads and sign-ins don’t sync.")
+        }
+    }
+
+    private func makeCode() {
+        run(.making) { _ = try await sync.makeCode() } failed: { makeError = $0 }
     }
 
     private func workingButton(_ title: String, _ kind: Work, action: @escaping () -> Void) -> some View {

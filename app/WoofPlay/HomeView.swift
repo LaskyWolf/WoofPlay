@@ -719,7 +719,9 @@ struct HomeView: View {
 
     @ViewBuilder
     private func extras(thumbWidth: CGFloat) -> some View {
-        JumpBackInCard(history: history, thumbWidth: thumbWidth)
+        RecapHomeCard {
+            JumpBackInCard(history: history, thumbWidth: thumbWidth)
+        }
         if selectedChip == nil {
             QuickPicksSection(picks: quickPicks)
             LiveNowSection(streams: twitchLive.channels.map { ($0, false) } + twitchLive.suggested.map { ($0, true) })
@@ -2212,10 +2214,10 @@ private struct ShortCard: View {
     }
 }
 
-private extension View {
+extension View {
     /// The rounded card of a Home section, with the space around it.
-    func homeCardBackground() -> some View {
-        background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 18, style: .continuous))
+    func homeCardBackground(_ color: Color = Color(.secondarySystemBackground)) -> some View {
+        background(color, in: .rect(cornerRadius: Layout.homeCardRadius, style: .continuous))
             .padding(.horizontal, Layout.screenPadding)
             .padding(.top, Layout.contentTopGap)
             .padding(.bottom, Layout.sectionGap)

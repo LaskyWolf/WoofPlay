@@ -38,6 +38,9 @@
 - Your own video and audio files: long press Downloads in Library and choose Add Files
 - Torrents: share a magnet link to WoofPlay and its video and audio files land in Downloads
 - Offline mode: without a connection, Home shows your downloads and Signal Catch, a minigame where the pup catches Wi-Fi bars, while a sleeping pup takes the title
+- Woof Recap: your month as a story with a picture to share, on Home for the first week of the next month and always in Settings > Profile
+- 23 sticker badges for how you watch, such as Night Owl, Binge Watcher and Iron Paw
+- Recap history and badges that sync between your devices, with a sync code
 - Several Google accounts and a Twitch account
 - A welcome screen where the pup brings your sync code on its name tag
 - Watch Together, and playback on a TV
@@ -56,8 +59,12 @@ Removing Twitch's ads breaks Twitch's Terms of Service.
 ## Privacy
 
 - The app has no analytics. It talks to YouTube and Twitch directly, without a server in between.
-- Making a sync code creates an account on Woof Cloud, the Woof apps' server. It stores a fingerprint of the code (SHA-256) and when the account was made and last used. Settings don't sync yet.
-- WoofPlay keeps your code in the iPhone's Keychain and sends it only to Woof Cloud: when you enter it, and then about once a week. Woof Cloud deletes an account that no app has used for 6 months. You can skip making a code.
+- Making a sync code creates an account on Woof Cloud, the Woof apps' server. It stores a fingerprint of the code (SHA-256), when the account was made and last used, and what you sync. Settings don't sync.
+- For Woof Recap and its badges, WoofPlay saves what you watch on the iPhone, separately for each Google account: the title (also of your own files), channel, pictures' addresses, date, time watched and whether you changed the speed. It saves nothing in Incognito or with Track Watch History off.
+- A recap also reads that account's YouTube history for videos watched elsewhere. It doesn't save or sync them, and they don't count for badges.
+- With a sync code, the saved recap history syncs. The iPhone encrypts it with a key made from your code (AES-GCM). Woof Cloud can see how much data there is, which weeks it's from and when it changed. Account names are replaced with a code. Every request includes your sync code, so use Woof Cloud only if you trust it.
+- Settings > Privacy > Delete Recap History deletes the current account's saved history and badges. With sync, Woof Cloud's copy is emptied and your other devices delete theirs the next time they sync. Your YouTube history stays.
+- WoofPlay keeps your code in the iPhone's Keychain and sends it only to Woof Cloud: when you enter it, and each time it syncs. That's when you open or leave the app, at most once a minute, after you delete your recap history, and when you tap Sync Now. Woof Cloud deletes an account that no app has used for 6 months. You can skip making a code.
 - Google and Twitch sign-ins never sync.
 - SponsorBlock and Return YouTube Dislike receive the ID of each video you watch. Turn them off in Settings to stop that.
 - DeArrow is off by default. When on, its title list receives part of a code shared by many videos, and its thumbnail server receives the ID of each video with a new thumbnail, also in Incognito.

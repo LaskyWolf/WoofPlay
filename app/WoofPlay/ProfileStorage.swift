@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where each account keeps its downloads and watch positions, as in Woof Music.
+/// Where each account keeps its downloads, watch positions and watch log, as in Woof Music.
 /// The first account keeps the app's original paths, so its data never moves.
 enum ProfileStorage {
     /// The original paths. Other accounts use a UUID.
@@ -26,6 +26,12 @@ enum ProfileStorage {
         owners[accountId] = storage
         UserDefaults.standard.set(owners, forKey: ownersKey)
         return storage
+    }
+
+    /// The account that owns this storage, if one has claimed it.
+    static func owner(of storage: String) -> String? {
+        let owners = UserDefaults.standard.dictionary(forKey: ownersKey) as? [String: String] ?? [:]
+        return owners.first { $0.value == storage }?.key
     }
 
     /// A new account takes the active storage if no account owns it: that is

@@ -5,7 +5,7 @@ import SwiftyTube
 struct WatchSegments {
     static let reportEvery = 30.0
     /// The clock ticks many times a second, so a bigger step than this is a seek.
-    private static let longestStep = 3.0
+    static let longestStep = 3.0
 
     private var start: Double?
     private var last = 0.0

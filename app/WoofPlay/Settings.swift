@@ -178,6 +178,7 @@ private struct ProfileView: View {
     @ObservedObject private var twitch = TwitchAccount.shared
     @State private var twitchAvatar: String?
     @State private var isEditingPicture = false
+    @State private var recap = RecapShelf()
 
     var body: some View {
         List {
@@ -209,6 +210,7 @@ private struct ProfileView: View {
                     LabeledContent("Email", value: email)
                 }
             }
+            RecapSections(shelf: recap)
             Section {
                 ForEach(session.accounts) { saved in
                     Button {
@@ -252,7 +254,7 @@ private struct ProfileView: View {
                 Text("Accounts")
             } footer: {
                 Text(downloads.active.isEmpty
-                    ? "Each account keeps its own downloads and watch progress on this iPhone."
+                    ? "Each account keeps its own downloads, watch progress, recaps and badges."
                     : "You can change account when your downloads finish.")
             }
             .disabled(!downloads.active.isEmpty)
@@ -291,6 +293,7 @@ private struct ProfileView: View {
             }
         }
         .listSectionSpacing(.compact)
+        .recapShelf(recap)
         .navigationTitle("Profile")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $adding) { platform in
@@ -428,6 +431,8 @@ private struct IntegrationsSettingsView: View {
 private struct PrivacySettingsView: View {
     @AppStorage(SearchSettings.tracksHistoryKey) private var tracksSearchHistory = true
     @AppStorage(SearchSettings.tracksWatchHistoryKey) private var tracksWatchHistory = true
+    @State private var confirmsDelete = false
+    @State private var deleteResult: String?
 
     var body: some View {
         List {
@@ -435,11 +440,35 @@ private struct PrivacySettingsView: View {
                 toggleRow("Track Search History", icon: "magnifyingglass", isOn: $tracksSearchHistory)
                 toggleRow("Track Watch History", icon: "clock.arrow.circlepath", isOn: $tracksWatchHistory)
             } footer: {
-                Text("When off, searches aren't saved, and videos you watch don't reach your YouTube history or this iPhone's resume points.")
+                Text("When off, searches aren't saved, and videos you watch don't reach your YouTube history, this iPhone's resume points, or your Woof Recap and badges.")
+            }
+            Section {
+                Button("Delete Recap History", role: .destructive) { confirmsDelete = true }
+                    .confirmationDialog("Delete this account’s recap history?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                        Button("Delete Recap History", role: .destructive, action: deleteRecapHistory)
+                    } message: {
+                        Text("Your badges go too. You can’t undo this.")
+                    }
+            } footer: {
+                Text(deleteResult ?? "Deletes what WoofPlay saved for this account’s Woof Recap and badges. With Sync on, your other devices delete theirs the next time they sync. Your YouTube history stays, so its videos can still be in your recaps.")
             }
         }
         .navigationTitle("Privacy")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func deleteRecapHistory() {
+        let storage = ProfileStorage.active
+        Task {
+            do {
+                try await WatchLog.shared.clear(storage)
+                deleteResult = "Your recap history was deleted from this iPhone."
+                WatchSync.shared.start(force: true)
+            } catch {
+                deleteResult = "Your recap history wasn’t deleted. Restart WoofPlay, then try again."
+                FileLog.shared.append("recap", "ERROR", "The watch log wasn't cleared: \(error.localizedDescription)")
+            }
+        }
     }
 
     private func toggleRow(_ title: String, icon: String, isOn: Binding<Bool>) -> some View {

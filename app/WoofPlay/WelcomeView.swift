@@ -179,7 +179,7 @@ struct WelcomeView: View {
             "YouTube, Twitch and your own videos, all in one player."
         case .code:
             if tag != .missing {
-                "Its sync code brings your settings to your other devices and Woof apps. Keep it private. If you lose it, nobody can get it back for you."
+                "Its sync code brings your recap history and badges to your other devices. Keep it private. If you lose it, nobody can get it back for you."
             } else if isOffline {
                 "We couldn’t make your code. Check your internet connection, then try again."
             } else {

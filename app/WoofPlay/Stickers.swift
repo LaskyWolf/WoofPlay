@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A cut-out drawing in a box of 100 by 100, painted from its first part to its last.
 struct StickerArt {
-    fileprivate struct Part {
+    struct Part {
         let path: Path
         let color: Color
         /// Nil fills the path. Otherwise it's a line this thick.
@@ -10,7 +10,7 @@ struct StickerArt {
     }
 
     fileprivate static let edge: CGFloat = 16
-    fileprivate let parts: [Part]
+    let parts: [Part]
 
     static let like = StickerArt(parts: [
         bar(4, 47, 27, 46, radius: 12, 0x3f7a0a),
@@ -75,20 +75,31 @@ struct StickerArt {
         leaning(bar(62, 54, 8, 6, radius: 2, 0x5d120d)),
     ])
 
-    private static func fill(_ commands: String, _ color: UInt32) -> Part {
+    /// In its own colours, or all in one.
+    fileprivate func draw(with brush: PupBrush, color: Color? = nil) {
+        for part in parts {
+            if let width = part.width {
+                brush.line(part.path, color ?? part.color, width: width)
+            } else {
+                brush.fill(part.path, color ?? part.color)
+            }
+        }
+    }
+
+    static func fill(_ commands: String, _ color: UInt32) -> Part {
         Part(path: PupShape.path(commands), color: Color(hex: color))
     }
 
-    private static func line(_ commands: String, _ color: UInt32, _ width: CGFloat) -> Part {
+    static func line(_ commands: String, _ color: UInt32, _ width: CGFloat) -> Part {
         Part(path: PupShape.path(commands), color: Color(hex: color), width: width)
     }
 
-    private static func dot(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat, _ color: UInt32) -> Part {
+    static func dot(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat, _ color: UInt32) -> Part {
         let box = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
         return Part(path: Path(ellipseIn: box), color: Color(hex: color))
     }
 
-    private static func bar(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, radius: CGFloat, _ color: UInt32) -> Part {
+    static func bar(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, radius: CGFloat, _ color: UInt32) -> Part {
         let box = CGRect(x: x, y: y, width: width, height: height)
         return Part(path: Path(roundedRect: box, cornerRadius: radius), color: Color(hex: color))
     }
@@ -110,30 +121,24 @@ extension GraphicsContext {
     }
 
     func drawSticker(_ art: StickerArt) {
-        drawSticker(edge: StickerArt.edge) { brush in
-            for part in art.parts {
-                if let width = part.width {
-                    brush.line(part.path, part.color, width: width)
-                } else {
-                    brush.fill(part.path, part.color)
-                }
-            }
-        }
+        drawSticker(edge: StickerArt.edge) { art.draw(with: $0) }
     }
 }
 
 extension View {
     /// The thin shadow keeps the white edge visible on a white page. The soft one lifts the sticker off it.
-    func stickerShadow() -> some View {
+    func stickerShadow(isOn: Bool = true) -> some View {
         compositingGroup()
-            .shadow(color: .black.opacity(0.27), radius: 1, y: 1)
-            .shadow(color: .black.opacity(0.2), radius: 4, y: 3)
+            .shadow(color: .black.opacity(isOn ? 0.27 : 0), radius: 1, y: 1)
+            .shadow(color: .black.opacity(isOn ? 0.2 : 0), radius: 4, y: 3)
     }
 }
 
 /// A sticker that fills whatever square it gets.
 struct Sticker: View {
     let art: StickerArt
+    /// Only its shape in grey, like an empty place in a sticker album.
+    var isMissing = false
 
     /// Room round the 100 by 100 drawing for its white edge. A Canvas cuts off what's outside it.
     private static let margin: CGFloat = 10
@@ -143,9 +148,13 @@ struct Sticker: View {
             let scale = min(size.width, size.height) / (100 + Self.margin * 2)
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: Self.margin, y: Self.margin)
-            context.drawSticker(art)
+            if isMissing {
+                art.draw(with: PupBrush(context: context), color: Color(.systemGray4))
+            } else {
+                context.drawSticker(art)
+            }
         }
-        .stickerShadow()
+        .stickerShadow(isOn: !isMissing)
     }
 }
 

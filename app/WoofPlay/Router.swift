@@ -153,6 +153,7 @@ final class Router {
     /// Reading `shortsPlayer` creates it, so settings check this first.
     private var wasInBackground = false
     private var watchReporter: WatchReporter?
+    @ObservationIgnored private var watchTimer: WatchTimer?
     private(set) var isLive = false {
         didSet { player.isLiveStream = isLive }
     }
@@ -404,6 +405,8 @@ final class Router {
         if isBackground {
             wasInBackground = true
             SeenVideos.save()
+            watchTimer?.save()
+            shortsModel?.saveWatch()
         }
         let shorts = shortsModel == nil ? nil : shortsPictureInPicture
         guard isBackground else {
@@ -574,6 +577,8 @@ final class Router {
         isExpanded = false
         watchReporter?.finish()
         watchReporter = nil
+        watchTimer?.save()
+        watchTimer = nil
         twitchStream?.stop()
         twitchStream = nil
         player.stop()
@@ -629,6 +634,12 @@ final class Router {
 
     /// Saves the position and handles SponsorBlock's segments as playback advances.
     private func playbackTick(_ time: Double) {
+        if let current {
+            watchTimer?.tick(
+                time, video: current, details: details, kind: isLive ? .live : .video,
+                duration: player.duration, speed: player.speed
+            )
+        }
         guard let current, current.twitchLogin == nil, player.duration > 0 else { return }
         WatchPositions.save(videoId: current.videoId, time: time, duration: player.duration)
         watchReporter?.tick(time)
@@ -691,6 +702,10 @@ final class Router {
         isLive = false
         twitchStream?.stop()
         twitchStream = nil
+        if isNewPlayback {
+            watchTimer?.save()
+            watchTimer = WatchTimer()
+        }
         if let login = Twitch.login(inVideoId: videoId) {
             watchReporter?.finish()
             watchReporter = nil

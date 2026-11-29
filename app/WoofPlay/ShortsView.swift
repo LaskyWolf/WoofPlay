@@ -28,6 +28,7 @@ final class ShortsModel: ObservableObject {
     private var isLoadingMore = false
     private var loadTask: Task<Void, Never>?
     private var watchReporter: WatchReporter?
+    private var watchTimer: WatchTimer?
     private var timeWatch: AnyCancellable?
 
     var currentVideo: YouTubeVideo? { shorts.first { $0.videoId == currentId } }
@@ -38,7 +39,7 @@ final class ShortsModel: ObservableObject {
         self.shorts = shorts.filter { seen.insert($0.videoId).inserted }
         self.currentId = startId
         self.player = player
-        timeWatch = player.clock.$time.sink { [weak self] time in self?.watchReporter?.tick(time) }
+        timeWatch = player.clock.$time.sink { [weak self] time in self?.tick(time) }
     }
 
     /// Does nothing when the page reopens on the Short that's already playing.
@@ -52,12 +53,26 @@ final class ShortsModel: ObservableObject {
         loadTask?.cancel()
         watchReporter?.finish()
         watchReporter = nil
+        saveWatch()
+        watchTimer = nil
+    }
+
+    func saveWatch() {
+        watchTimer?.save()
+    }
+
+    private func tick(_ time: Double) {
+        watchReporter?.tick(time)
+        guard let video = shorts.first(where: { $0.videoId == playingId }) else { return }
+        watchTimer?.tick(time, video: video, details: details, kind: .short, duration: player.duration, speed: player.speed)
     }
 
     private func play(_ video: YouTubeVideo) async {
         SeenVideos.mark(video.videoId)
         watchReporter?.finish()
         watchReporter = WatchReporter(videoId: video.videoId, asksPosition: false)
+        saveWatch()
+        watchTimer = WatchTimer()
         if player.errorText != nil || errorText != nil { await StreamLoader.forget(videoId: video.videoId) }
         player.prepareForNewVideo()
         playingId = video.videoId
