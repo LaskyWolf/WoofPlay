@@ -173,6 +173,18 @@ extension View {
             .submitLabel(.continue)
     }
 
+    /// Asks before making a code. Each new code is a separate account, so two apps with their own codes don't sync together.
+    func newCodeAlert(isPresented: Binding<Bool>, onUse: @escaping () -> Void, onMake: @escaping () -> Void) -> some View {
+        alert("Does another Woof app have a code?", isPresented: isPresented) {
+            Button("Use That Code", action: onUse)
+                .keyboardShortcut(.defaultAction)
+            Button("Make a New Code", action: onMake)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("One code works in every Woof app. In Woof Music, it’s in Settings › Settings Sync. A new code would be separate from that one.")
+        }
+    }
+
     /// The share sheet for a sync code. `onSave` runs only if the code was really saved or sent somewhere.
     func saveCodeSheet(isPresented: Binding<Bool>, code: String?, onSave: @escaping () -> Void) -> some View {
         sheet(isPresented: isPresented) {
@@ -220,6 +232,8 @@ struct SyncSettingsView: View {
     @State private var isCopied = false
     @State private var confirmsChange = false
     @State private var confirmsNew = false
+    @State private var asksForCode = false
+    @FocusState private var isEntering: Bool
     @State private var makeError: String?
     @State private var entryError: String?
     private let sync = SyncAccount.shared
@@ -247,7 +261,7 @@ struct SyncSettingsView: View {
                     }
                     if sync.isLost { workingButton("Make a New Code", .making) { confirmsNew = true } }
                 } else {
-                    workingButton("Make a Code", .making, action: makeCode)
+                    workingButton("Make a Code", .making) { asksForCode = true }
                 }
                 if let makeError { errorRow(makeError) }
             } header: {
@@ -255,13 +269,14 @@ struct SyncSettingsView: View {
             } footer: {
                 Text(sync.isLost
                     ? "Woof Cloud doesn’t know this code any more. Your recap history is still on this iPhone. Make a new code to sync it again, then enter that code on your other devices."
-                    : "Anyone who has this code can open your synced data, and if you lose it, nobody can get it back for you. Woof Cloud deletes a code that no Woof app has used for 6 months.")
+                    : "One code works in every Woof app. Anyone who has this code can open your synced data, and if you lose it, nobody can get it back for you. Woof Cloud deletes a code that no Woof app has used for 6 months.")
             }
             if sync.code != nil { status }
             Section {
                 TextField("XXXX-XXXX-XXXX-XXXX", text: $entry)
                     .font(.body.monospaced())
                     .syncCodeKeyboard()
+                    .focused($isEntering)
                     .onSubmit(checkEntry)
                     .accessibilityLabel("Sync code")
                 workingButton("Use This Code", .checking, action: checkEntry)
@@ -270,11 +285,12 @@ struct SyncSettingsView: View {
             } header: {
                 Text(sync.code == nil ? "Already Have a Code?" : "Use Another Code")
             } footer: {
-                Text("You’ll find it in the settings of your other Woof apps.")
+                Text("If another Woof app has a different code, use one of them in both. In Woof Music, it’s in Settings › Settings Sync.")
             }
         }
         .navigationTitle("Sync")
         .navigationBarTitleDisplayMode(.inline)
+        .newCodeAlert(isPresented: $asksForCode, onUse: { isEntering = true }, onMake: makeCode)
         .alert("Replace your lost code?", isPresented: $confirmsNew) {
             Button("Cancel", role: .cancel) {}
             Button("Make a New Code", action: makeCode)

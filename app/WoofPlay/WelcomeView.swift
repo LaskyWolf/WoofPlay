@@ -26,6 +26,7 @@ struct WelcomeView: View {
     @State private var isSaved = false
     @State private var isCopied = false
     @State private var confirmsLater = false
+    @State private var asksForCode = false
 
     @State private var entry = ""
     @State private var isChecking = false
@@ -179,7 +180,7 @@ struct WelcomeView: View {
             "YouTube, Twitch and your own videos, all in one player."
         case .code:
             if tag != .missing {
-                "Its sync code brings your recap history and badges to your other devices. Keep it private. If you lose it, nobody can get it back for you."
+                "Its sync code works in every Woof app, and brings your recap history and badges to your other devices. Keep it private. If you lose it, nobody can get it back for you."
             } else if isOffline {
                 "We couldn’t make your code. Check your internet connection, then try again."
             } else {
@@ -196,7 +197,7 @@ struct WelcomeView: View {
     private var buttons: some View {
         switch step {
         case .welcome:
-            button("Get Started", .main) { go(to: .code) }
+            button("Get Started", .main, action: start)
             button("I Have a Sync Code", .plain) { go(to: .existing) }
         case .code:
             codeButtons
@@ -299,14 +300,22 @@ struct WelcomeView: View {
             isSaving: $isSaving,
             isSaved: $isSaved,
             confirmsLater: $confirmsLater,
+            asksForCode: $asksForCode,
             isAddingGoogle: $isAddingGoogle,
             isAddingTwitch: $isAddingTwitch,
             signInFailed: $signInFailed,
-            onSaveLater: finishCode
+            onSaveLater: finishCode,
+            onUseCode: { go(to: .existing) },
+            onMakeCode: { go(to: .code) }
         )
     }
 
     // MARK: Actions
+
+    /// The code step makes a code as soon as it opens if there isn't one yet, so this asks first.
+    private func start() {
+        if code == nil { asksForCode = true } else { go(to: .code) }
+    }
 
     private func makeCode() async {
         guard code == nil, !isMaking else { return }
@@ -363,15 +372,19 @@ private struct WelcomeSheets: ViewModifier {
     @Binding var isSaving: Bool
     @Binding var isSaved: Bool
     @Binding var confirmsLater: Bool
+    @Binding var asksForCode: Bool
     @Binding var isAddingGoogle: Bool
     @Binding var isAddingTwitch: Bool
     @Binding var signInFailed: Bool
     let onSaveLater: () -> Void
+    let onUseCode: () -> Void
+    let onMakeCode: () -> Void
     @EnvironmentObject private var session: Session
 
     func body(content: Content) -> some View {
         content
             .saveCodeSheet(isPresented: $isSaving, code: code) { isSaved = true }
+            .newCodeAlert(isPresented: $asksForCode, onUse: onUseCode, onMake: onMakeCode)
             .alert("Save your code later?", isPresented: $confirmsLater) {
                 Button("Go Back", role: .cancel) {}
                 Button("Save Later", action: onSaveLater)
