@@ -591,6 +591,8 @@ struct PlaylistPage: View {
     @State private var isEditing = false
     @State private var pendingRemoval: YouTubeVideo?
     @State private var lastSave: Task<Void, Never>?
+    /// Whether a move since the page loaded has kept the playlist's order.
+    @State private var hasCheckedOrder = false
     /// Liked Videos' order. The other playlists keep their own.
     @State private var sort = LikedSort.recentlyAdded
     /// Nil once the videos are in that order.
@@ -778,6 +780,7 @@ struct PlaylistPage: View {
 
     private func load() async {
         sortTask?.cancel()
+        hasCheckedOrder = false
         await model.load(.browse(YouTubeFeeds.playlistBrowseId(playlistId)))
         // They arrive in YouTube's order again.
         if isLiked { sortVideos() }
@@ -810,8 +813,17 @@ struct PlaylistPage: View {
         return { source, destination in
             guard let action = model.movePlaylistRow(from: source, to: destination) else { return }
             // The list already gave its own haptic when the row dropped.
-            save(confirms: false) { try await PlaylistActions.edit(playlistId, [action]) }
+            save(confirms: false) { try await saveMove(action) }
         }
+    }
+
+    /// The first move since the page loaded can change the order of the whole playlist, so it's checked.
+    private func saveMove(_ action: [String: Any]) async throws {
+        guard !hasCheckedOrder else { return try await PlaylistActions.edit(playlistId, [action]) }
+        // Before the move, so scrolling can't add a page in the other order.
+        await model.loadAll()
+        try await PlaylistActions.moveKeepingOrder(playlistId, action)
+        hasCheckedOrder = true
     }
 
     /// Removes the videos picked, when at least one of them can be.

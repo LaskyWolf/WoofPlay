@@ -363,6 +363,16 @@ enum FeedParser {
             ?? JSON.string("token", in: JSON.first("continuationItemViewModel", in: json))
     }
 
+    /// Each row's id in a playlist, in order. Unlike `items`, it keeps a video that's there twice.
+    static func playlistRowIds(in node: Any) -> [String] {
+        if let array = node as? [Any] { return array.flatMap { playlistRowIds(in: $0) } }
+        guard let dict = node as? [String: Any] else { return [] }
+        if dict.keys.contains(where: videoKeys.contains) {
+            return JSON.string("setVideoId", in: dict).map { [$0] } ?? []
+        }
+        return dict.filter { !skippedKeys.contains($0.key) }.values.flatMap { playlistRowIds(in: $0) }
+    }
+
     static func selfCheck() {
         func video(_ id: String) -> FeedItem {
             .video(YouTubeVideo(videoId: id, title: "", isLive: false, isShort: false), VideoExtras())
@@ -383,6 +393,15 @@ enum FeedParser {
         let page: [String: Any] = ["items": [["continuationItemViewModel": ["continuationCommand": command]]]]
         assert(continuation(in: page) == "t")
         assert(continuation(in: ["items": [Any]()]) == nil)
+
+        func playlistRow(_ videoId: String, _ setVideoId: String) -> [String: Any] {
+            ["lockupViewModel": ["contentId": videoId, "setVideoId": setVideoId]]
+        }
+        let playlist: [String: Any] = [
+            "contents": ["items": [playlistRow("a", "2"), playlistRow("b", "1"), playlistRow("a", "3")]],
+            "frameworkUpdates": [playlistRow("c", "4")]
+        ]
+        assert(playlistRowIds(in: playlist) == ["2", "1", "3"])
     }
 
     private static func collect(_ node: Any, into items: inout [FeedItem]) {

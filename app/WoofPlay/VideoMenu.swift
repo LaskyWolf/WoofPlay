@@ -241,12 +241,98 @@ enum PlaylistActions {
         return nil
     }
 
+    /// The rows after a move from `moveAction`. Nil when one it names isn't there.
+    static func moving(_ action: [String: Any], in rowIds: [String]) -> [String]? {
+        let above = action["movedSetVideoIdPredecessor"] as? String
+        guard let id = action["setVideoId"] as? String,
+              let neighbour = above ?? action["movedSetVideoIdSuccessor"] as? String,
+              rowIds.contains(id) else { return nil }
+        var rows = rowIds.filter { $0 != id }
+        guard let index = rows.firstIndex(of: neighbour) else { return nil }
+        rows.insert(id, at: above == nil ? index : index + 1)
+        return rows
+    }
+
+    /// The moves that put `saved` in the `wanted` order. Empty when it already is, even if rows were added
+    /// or removed elsewhere. Nil when it isn't and their rows differ, because a row left out would end up
+    /// in the wrong place.
+    static func repairs(of saved: [String], toMatch wanted: [String]) -> [[String: Any]]? {
+        let savedIds = Set(saved)
+        let wantedIds = Set(wanted)
+        let shared = wanted.filter { savedIds.contains($0) }
+        if !shared.isEmpty, shared.count == min(saved.count, wanted.count),
+           shared == saved.filter({ wantedIds.contains($0) }) {
+            return []
+        }
+        guard savedIds == wantedIds else { return nil }
+        return zip(wanted, wanted.dropFirst()).map { above, id -> [String: Any] in
+            ["action": "ACTION_MOVE_VIDEO_AFTER", "setVideoId": id, "movedSetVideoIdPredecessor": above]
+        }
+    }
+
+    /// Makes a move and keeps every other row where it was. YouTube can show a playlist in a sorted order
+    /// and make the move in another one, which then replaces the order it was showing.
+    // ponytail: reads the whole playlist twice, and a repair is one request with a move for almost every row.
+    // YouTube's limit on moves per request isn't known, so split the repair if long playlists fail.
+    // Closing the app between the move and the repair leaves YouTube's other order.
+    static func moveKeepingOrder(_ playlistId: String, _ action: [String: Any]) async throws {
+        guard let wanted = moving(action, in: try await rowIds(of: playlistId)) else {
+            throw YouTubeAPIError(errorDescription: "This playlist has changed, so your move wasn't saved. Try again.")
+        }
+        try await edit(playlistId, [action])
+        // The move is saved from here on, so a failure can't say that it wasn't.
+        do {
+            if let moves = repairs(of: try await rowIds(of: playlistId), toMatch: wanted) {
+                if !moves.isEmpty { try await edit(playlistId, moves) }
+                return
+            }
+        } catch {}
+        throw YouTubeAPIError(errorDescription: "Your move was saved, but the other videos may be in a different order. Check the playlist.")
+    }
+
+    /// Every row's id, from every page.
+    private static func rowIds(of playlistId: String) async throws -> [String] {
+        var ids: [String] = []
+        var seen = Set<String>()
+        var source: FeedSource? = FeedSource.browse(YouTubeFeeds.playlistBrowseId(playlistId))
+        while let current = source {
+            let json = try await current.fetch()
+            let (page, token) = await offMain { (FeedParser.playlistRowIds(in: json), FeedParser.continuation(in: json)) }
+            let added = page.filter { seen.insert($0).inserted }
+            ids += added
+            // A page with no new rows isn't part of the playlist, such as YouTube's suggestions.
+            source = added.isEmpty ? nil : token.map { FeedSource.continuation($0) }
+        }
+        return ids
+    }
+
     static func selfCheck() {
         assert(moveAction(for: 2, in: ["a", "b", "c"])?["movedSetVideoIdPredecessor"] as? String == "b")
         assert(moveAction(for: 0, in: ["a", "b", "c"])?["movedSetVideoIdSuccessor"] as? String == "b")
         assert(moveAction(for: 1, in: [nil, "b", "c"])?["movedSetVideoIdSuccessor"] as? String == "c")
         assert(moveAction(for: 0, in: [nil, "b"]) == nil)
         assert(moveAction(for: 0, in: ["a"]) == nil)
+
+        func moved(_ index: Int, in after: [String], from before: [String]) -> [String]? {
+            moveAction(for: index, in: after).flatMap { moving($0, in: before) }
+        }
+        assert(moved(2, in: ["b", "c", "a"], from: ["a", "b", "c"]) == ["b", "c", "a"])
+        assert(moved(0, in: ["c", "a", "b"], from: ["a", "b", "c"]) == ["c", "a", "b"])
+        // Only the first two rows are on the page.
+        assert(moved(1, in: ["b", "a"], from: ["a", "b", "c"]) == ["b", "a", "c"])
+        assert(moved(1, in: ["b", "a"], from: ["a", "c"]) == nil)
+        assert(moved(1, in: ["b", "a"], from: ["b", "c"]) == nil)
+
+        assert(repairs(of: ["a", "b", "c"], toMatch: ["a", "b", "c"])?.isEmpty == true)
+        assert(repairs(of: ["a", "x", "b"], toMatch: ["a", "b"])?.isEmpty == true)
+        assert(repairs(of: ["a", "c"], toMatch: ["a", "b", "c"])?.isEmpty == true)
+        assert(repairs(of: ["b", "a", "x"], toMatch: ["a", "b"]) == nil)
+        assert(repairs(of: ["x", "y"], toMatch: ["a", "b"]) == nil)
+        assert(repairs(of: [], toMatch: ["a", "b"]) == nil)
+        let wanted = ["c", "b", "a"]
+        let repaired = repairs(of: ["a", "b", "c"], toMatch: wanted)?
+            .reduce(["a", "b", "c"]) { rows, action in moving(action, in: rows) ?? [] }
+        assert(repaired == wanted)
     }
 
     /// Your playlists, and whether each one has all these videos.
