@@ -75,7 +75,7 @@ final class FeedModel {
     private(set) var isSwitching = false
     /// False while only the saved Home rows are showing.
     private(set) var didLoadFresh = false
-    /// Each `load` gets a number, so an older answer knows it's too late.
+    /// Each `load` and `loadPosts` gets a number, so an older answer knows it's too late.
     private var loadGeneration = 0
     private(set) var errorText: String?
     private var nextToken: String?
@@ -159,6 +159,7 @@ final class FeedModel {
     func load(_ source: FeedSource, keepChips: Bool = false) async {
         loadGeneration += 1
         let generation = loadGeneration
+        let homeFile = savedHomeFile()
         isLoading = true
         defer {
             if generation == loadGeneration {
@@ -178,9 +179,9 @@ final class FeedModel {
             page = page.filter(shows)
             if case .browse(let id, _) = source { isPlaylist = id.hasPrefix("VL") } else { isPlaylist = false }
             cover = isPlaylist ? Self.ownCover(in: json) : nil
-            if isHome {
-                let file = savedHomeFile()
-                await offMain { SavedHome.write(json, to: file) }
+            // Switching accounts while this loads changes the file, and either account could have been the one that asked.
+            if isHome, savedHomeFile() == homeFile {
+                await offMain { SavedHome.write(json, to: homeFile) }
                 guard generation == loadGeneration else { return }
             }
             var token = parsed.1
@@ -231,8 +232,9 @@ final class FeedModel {
 
     /// A filter can leave a page empty, so this looks a little further before giving up.
     func loadUntilMatch(_ keeps: (FeedItem) -> Bool) async {
-        for _ in 0..<Self.pagesToSearch where !items.contains(where: keeps) {
-            guard let last = items.last else { break }
+        for _ in 0..<Self.pagesToSearch {
+            await waitForLoading()
+            guard !Task.isCancelled, !items.contains(where: keeps), let last = items.last else { return }
             await loadMore(after: last)
         }
     }
@@ -349,8 +351,10 @@ final class FeedModel {
     /// The newest posts from these channels. YouTube has no feed of them, so this reads each channel's tab.
     func loadPosts(ofChannels ids: [String]) async {
         struct Page: @unchecked Sendable { let json: [String: Any]? }
+        loadGeneration += 1
+        let generation = loadGeneration
         isLoading = true
-        defer { isLoading = false }
+        defer { if generation == loadGeneration { isLoading = false } }
         var pages: [Page] = []
         for start in stride(from: 0, to: ids.count, by: Self.postRequestsAtOnce) {
             let group = ids[start..<min(start + Self.postRequestsAtOnce, ids.count)]
@@ -363,6 +367,8 @@ final class FeedModel {
         }
         let perChannel = Self.postsPerChannel
         let found = await offMain { [pages] in pages.compactMap(\.json).flatMap { FeedParser.items(in: $0).prefix(perChannel) } }
+        // A cancelled load has only some of the channels.
+        guard generation == loadGeneration, !Task.isCancelled else { return }
         items = found
             .filter { if case .post = $0 { return true } else { return false } }
             .sorted { Self.age(of: $0) < Self.age(of: $1) }
@@ -398,18 +404,21 @@ final class FeedModel {
 
     /// Every page that's left.
     func loadAll() async {
-        while !Task.isCancelled {
-            // Scrolling may have asked for a page already.
-            if isLoading {
-                try? await Task.sleep(for: Self.loadingCheck)
-                continue
-            }
-            guard hasMore, let last = items.last else { return }
+        while true {
+            await waitForLoading()
+            guard !Task.isCancelled, hasMore, let last = items.last else { return }
             let count = items.count
+            let generation = loadGeneration
             await loadMore(after: last)
             // A failed page keeps its token, so stop instead of asking again forever.
-            if items.count == count { return }
+            // A refresh drops the page too, but then there are new pages to ask for.
+            if items.count == count, generation == loadGeneration { return }
         }
+    }
+
+    /// Scrolling or a refresh may have asked for a page already. Also returns when the task is cancelled.
+    private func waitForLoading() async {
+        while isLoading, !Task.isCancelled { try? await Task.sleep(for: Self.loadingCheck) }
     }
 
     private static let loadingCheck = Duration.milliseconds(100)
