@@ -35,7 +35,7 @@ struct WatchSegments {
     static func selfCheck() {
         var segments = WatchSegments()
         assert(segments.advance(to: 0) == nil)
-        assert(segments.advance(to: 29) == nil)
+        for second in 1...29 { assert(segments.advance(to: Double(second)) == nil) }
         assert(segments.advance(to: 30)?.end == 30)
         assert(segments.advance(to: 31) == nil)
         // A seek reports what came before it.
