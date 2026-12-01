@@ -60,8 +60,6 @@ final class SearchHistory: ObservableObject {
     @Published private(set) var entries: [String]
 
     init() {
-        CreatorMatch.selfCheck()
-        YouTubeSuggestions.selfCheck()
         entries = ProfileStorage.defaults.stringArray(forKey: Self.key) ?? []
     }
 

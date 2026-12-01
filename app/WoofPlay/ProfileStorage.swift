@@ -20,7 +20,6 @@ enum ProfileStorage {
     /// The account's storage. It stays reserved after a sign-out, so signing
     /// back in finds the same downloads and positions.
     static func claim(for accountId: String) -> String {
-        selfCheck()
         var owners = UserDefaults.standard.dictionary(forKey: ownersKey) as? [String: String] ?? [:]
         let storage = storage(for: accountId, owners: owners, active: active, newStorage: UUID().uuidString)
         owners[accountId] = storage
@@ -51,7 +50,7 @@ enum ProfileStorage {
         return UserDefaults(suiteName: "profile.\(active)") ?? .standard
     }
 
-    private static func selfCheck() {
+    static func selfCheck() {
         assert(storage(for: "a", owners: [:], active: original, newStorage: "new") == original)
         assert(storage(for: "b", owners: ["a": original], active: original, newStorage: "new") == "new")
         assert(storage(for: "a", owners: ["a": original, "b": "new"], active: "new", newStorage: "other") == original)

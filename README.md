@@ -95,7 +95,7 @@ You need Xcode 26.
 brew install xcodegen cmake ninja boost
 ```
 
-The torrent engine is compiled once from libtorrent's source, which takes a few minutes:
+The torrent engine is compiled once from libtorrent's source, for iPhone and the simulator on Apple silicon Macs. This takes several minutes. If you built it before simulator support was added, run this again:
 
 ```bash
 app/Torrent/build.sh
@@ -104,6 +104,8 @@ app/Torrent/build.sh
 ```bash
 cd app && xcodegen generate && open WoofPlay.xcodeproj
 ```
+
+To run the tests on an Apple silicon Mac, open the project, pick an iPhone simulator and press Command-U. On GitHub, run the **Tests** workflow before a release.
 
 ## Credits
 

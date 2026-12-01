@@ -127,7 +127,6 @@ final class DownloadStore: ObservableObject {
     private static var pendingFile: URL { folder.appending(path: "pending.json") }
 
     private init() {
-        Self.selfCheck()
         network.start(queue: DispatchQueue(label: "downloads.network"))
         reloadForActiveProfile()
         Task {
@@ -780,7 +779,7 @@ final class DownloadStore: ObservableObject {
         try? JSONEncoder().encode(items).write(to: Self.index, options: .atomic)
     }
 
-    private static func selfCheck() {
+    static func selfCheck() {
         let url = URL(filePath: "/x")
         let parts = chunks(of: "a", url: url, size: chunkSize + 1)
         assert(parts.map(\.range) == ["bytes=0-\(chunkSize - 1)", "bytes=\(chunkSize)-\(chunkSize)"])

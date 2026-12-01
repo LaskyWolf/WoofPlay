@@ -1,6 +1,6 @@
 # Torrent engine
 
-`build.sh` compiles libtorrent (pinned commit) and `bridge.cpp` into `TorrentNative.xcframework` for iPhone. CI runs it and caches the result.
+`build.sh` compiles libtorrent (pinned commit) and `bridge.cpp` into `TorrentNative.xcframework` for iPhone and the simulator on Apple silicon Macs. CI runs it and caches the result.
 
 Settings in `bridge.cpp`:
 

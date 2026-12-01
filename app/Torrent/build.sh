@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds TorrentNative.xcframework (libtorrent + bridge.cpp) for iPhone, from pinned source only.
+# Builds TorrentNative.xcframework (libtorrent + bridge.cpp) for iPhone and the
+# simulator on Apple silicon Macs, from pinned source only.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -18,31 +19,39 @@ git -C "$work/libtorrent" submodule update -q --init --depth 1 deps/try_signal
 
 boost="$(brew --prefix boost)"
 
-# No OpenSSL: encryption with peers (MSE) is built into libtorrent. Only HTTPS trackers need it.
-cmake -S . -B "$work/ios" -G Ninja \
-    -DLIBTORRENT_SOURCE_DIR="$PWD/$work/libtorrent" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_SYSTEM_NAME=iOS \
-    -DCMAKE_OSX_SYSROOT=iphoneos \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" \
-    -DCMAKE_CXX_FLAGS="-DNDEBUG -DTORRENT_HAVE_MMAP=0" \
-    -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON \
-    -DCMAKE_DISABLE_FIND_PACKAGE_GnuTLS=ON \
-    -DCMAKE_DISABLE_FIND_PACKAGE_LibGcrypt=ON \
-    -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
-    -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
-    -DBOOST_ROOT="$boost" \
-    -DBoost_INCLUDE_DIR="$boost/include" \
-    -Ddeprecated-functions=OFF \
-    -Dbuild_tests=OFF -Dbuild_examples=OFF -Dbuild_tools=OFF -Dpython-bindings=OFF
-cmake --build "$work/ios"
+# Builds one static library holding libtorrent and the bridge, so the app links a single file.
+build() {
+    local sdk=$1
+    # No OpenSSL: encryption with peers (MSE) is built into libtorrent. Only HTTPS trackers need it.
+    cmake -S . -B "$work/$sdk" -G Ninja \
+        -DLIBTORRENT_SOURCE_DIR="$PWD/$work/libtorrent" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SYSTEM_NAME=iOS \
+        -DCMAKE_OSX_SYSROOT="$sdk" \
+        -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" \
+        -DCMAKE_CXX_FLAGS="-DNDEBUG -DTORRENT_HAVE_MMAP=0" \
+        -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON \
+        -DCMAKE_DISABLE_FIND_PACKAGE_GnuTLS=ON \
+        -DCMAKE_DISABLE_FIND_PACKAGE_LibGcrypt=ON \
+        -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+        -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
+        -DBOOST_ROOT="$boost" \
+        -DBoost_INCLUDE_DIR="$boost/include" \
+        -Ddeprecated-functions=OFF \
+        -Dbuild_tests=OFF -Dbuild_examples=OFF -Dbuild_tools=OFF -Dpython-bindings=OFF
+    cmake --build "$work/$sdk"
 
-# One static library holding both, so the app links a single file.
-libtool -static -o "$work/libTorrentNative.a" \
-    "$work/ios/libTorrentNative.a" \
-    "$(find "$work/ios/libtorrent" -name 'libtorrent-rasterbar.a' | head -1)"
+    mkdir -p "$work/combined/$sdk"
+    libtool -static -o "$work/combined/$sdk/libTorrentNative.a" \
+        "$work/$sdk/libTorrentNative.a" \
+        "$(find "$work/$sdk/libtorrent" -name 'libtorrent-rasterbar.a' | head -1)"
+}
+
+build iphoneos
+build iphonesimulator
 xcodebuild -create-xcframework \
-    -library "$work/libTorrentNative.a" -headers include \
+    -library "$work/combined/iphoneos/libTorrentNative.a" -headers include \
+    -library "$work/combined/iphonesimulator/libTorrentNative.a" -headers include \
     -output TorrentNative.xcframework
 echo "Built $(pwd)/TorrentNative.xcframework"
