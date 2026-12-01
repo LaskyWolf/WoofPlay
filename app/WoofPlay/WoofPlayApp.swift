@@ -57,7 +57,6 @@ struct WoofPlayApp: App {
                 PlaylistActions.selfCheck()
                 DeArrow.selfCheck()
                 DiagnosticsSection.selfCheck()
-                CommentsPage.selfCheck()
                 VideoFlavor.selfCheck()
                 YouTubeLink.selfCheck()
                 StreamLoader.selfCheck()
