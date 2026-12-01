@@ -7,6 +7,7 @@ enum FeedSource: Hashable {
     /// A search inside one page, such as a channel or the watch history.
     case scoped(browseId: String, params: String? = nil, query: String)
     case continuation(String)
+    case searchContinuation(query: String, token: String)
     /// A /hashtag page. YouTube says which browse page it is.
     case hashtag(String)
 
@@ -23,6 +24,8 @@ enum FeedSource: Hashable {
             return try await YouTubeAPI.post("browse", body: body)
         case .continuation(let token):
             return try await tube.browse(continuation: token)
+        case .searchContinuation(let query, let token):
+            return try await tube.search(query: query, continuation: token)
         case .hashtag(let tag):
             let page = try await YouTubeAPI.resolve("/hashtag/" + tag)
             guard let id = JSON.string("browseId", in: page) else {
@@ -90,6 +93,18 @@ final class FeedModel {
 
     private static let pagesToSearch = 3
 
+    /// Tests replace these two with their own answers and file.
+    private let fetch: @Sendable (FeedSource) async throws -> [String: Any]
+    private let savedHomeFile: () -> URL
+
+    init(
+        fetch: @escaping @Sendable (FeedSource) async throws -> [String: Any] = { try await $0.fetch() },
+        savedHomeFile: @escaping () -> URL = { SavedHome.file }
+    ) {
+        self.fetch = fetch
+        self.savedHomeFile = savedHomeFile
+    }
+
     var hasMore: Bool { nextToken != nil }
     var isSearch: Bool { nextQuery != nil }
 
@@ -152,7 +167,7 @@ final class FeedModel {
             }
         }
         do {
-            let json = try await source.fetch()
+            let json = try await fetch(source)
             let parsed = await offMain { (FeedParser.items(in: json), FeedParser.continuation(in: json), FeedModel.parseChips(json)) }
             var page = parsed.0
             guard generation == loadGeneration else { return }
@@ -164,7 +179,7 @@ final class FeedModel {
             if case .browse(let id, _) = source { isPlaylist = id.hasPrefix("VL") } else { isPlaylist = false }
             cover = isPlaylist ? Self.ownCover(in: json) : nil
             if isHome {
-                let file = SavedHome.file
+                let file = savedHomeFile()
                 await offMain { SavedHome.write(json, to: file) }
                 guard generation == loadGeneration else { return }
             }
@@ -197,14 +212,12 @@ final class FeedModel {
         let generation = loadGeneration
         isLoading = true
         defer { if generation == loadGeneration { isLoading = false } }
-        let tube = InnerTubeClient.woofplay
         // A page of Home can hold only seen videos, and an empty result would stop the scrolling.
         for _ in 0...Self.pagesToSkip {
             // Kept until its page arrives, so one that fails or is overtaken by a refresh can be asked for again.
             guard let token = nextToken else { return }
-            guard let json = try? await (nextQuery != nil
-                ? tube.search(query: nextQuery ?? "", continuation: token)
-                : tube.browse(continuation: token)) else { return }
+            let source = nextQuery.map { FeedSource.searchContinuation(query: $0, token: token) } ?? .continuation(token)
+            guard let json = try? await fetch(source) else { return }
             let (page, next) = await offMain { (FeedParser.items(in: json), FeedParser.continuation(in: json)) }
             guard generation == loadGeneration else { return }
             let known = Set(items.map(\.id))
@@ -228,7 +241,7 @@ final class FeedModel {
     func showSavedHome() async {
         isLoading = true
         defer { isLoading = false }
-        let file = SavedHome.file
+        let file = savedHomeFile()
         guard let json = await offMain({ SavedHome.read(file) }) else { return }
         let (page, savedChips) = await offMain { (FeedParser.items(in: json), FeedModel.parseChips(json)) }
         guard items.isEmpty else { return }
@@ -245,7 +258,7 @@ final class FeedModel {
         var nextToken = token
         var skipped = 0
         while fresh.count < Self.freshRowsWanted, skipped < Self.pagesToSkip, let token = nextToken,
-              let json = try? await InnerTubeClient.woofplay.browse(continuation: token) {
+              let json = try? await fetch(.continuation(token)) {
             skipped += 1
             let (more, next) = await offMain { (FeedParser.items(in: json), FeedParser.continuation(in: json)) }
             nextToken = next
@@ -343,7 +356,7 @@ final class FeedModel {
             let group = ids[start..<min(start + Self.postRequestsAtOnce, ids.count)]
             pages += await withTaskGroup(of: Page.self) { tasks in
                 for id in group {
-                    tasks.addTask { Page(json: try? await FeedSource.browse(id, params: Self.postsTab).fetch()) }
+                    tasks.addTask { [fetch] in Page(json: try? await fetch(.browse(id, params: Self.postsTab))) }
                 }
                 return await tasks.reduce(into: [Page]()) { $0.append($1) }
             }
