@@ -20,12 +20,14 @@ If you built the torrent engine before simulator support was added, run `Torrent
 
 ## Test
 
-The tests make a debug build and run the app's self-checks in an iPhone simulator. The checks don't play videos or use an account, but the app opens too, so on a Mac use a simulator where you haven't signed in.
+The tests make a debug build and run the app's self-checks and feed tests in an iPhone simulator. They don't play videos or use an account, but the app opens too, so on a Mac use a simulator where you haven't signed in.
 
 - On GitHub: run the **Tests** workflow before a release. It only starts by hand.
 - On an Apple silicon Mac: pick an iPhone simulator in Xcode and press Command-U.
 
-To add a check, write a `selfCheck()` next to the code it tests and add it to `WoofPlay/SelfChecks.swift`. If one fails, later checks don't run until it's fixed.
+To add a check, write a `selfCheck()` next to the code it tests and add it to `WoofPlay/SelfChecks.swift`. If one fails, later checks and tests don't run until it's fixed.
+
+`WoofPlayTests/FeedModelTests.swift` covers feed requests that overlap. It uses made-up answers, so a test can choose the order they arrive in.
 
 ## Account risk
 
