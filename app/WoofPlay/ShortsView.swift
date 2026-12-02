@@ -88,18 +88,9 @@ final class ShortsModel: ObservableObject {
             let stream = try await StreamLoader.load(videoId: video.videoId, maxHeight: 1080)
             guard !Task.isCancelled else { return }
             captions = stream.captions
-            // Shorts from the sequence arrive as bare IDs.
-            if video.title.isEmpty, let index = shorts.firstIndex(where: { $0.videoId == video.videoId }) {
-                shorts[index].title = stream.title ?? ""
-                shorts[index].channelTitle = stream.channelTitle
-                shorts[index].channelId = stream.channelId
-            }
+            fillIn(video, from: stream)
             player.load(url: stream.url)
-            // So the next swipe finds its address ready.
-            if let index = shorts.firstIndex(where: { $0.videoId == video.videoId }), shorts.indices.contains(index + 1) {
-                let next = shorts[index + 1].videoId
-                Task { _ = try? await StreamLoader.load(videoId: next, maxHeight: 1080) }
-            }
+            preloadNext(after: video)
             if captions.isEmpty {
                 let found = await StreamLoader.captions(videoId: video.videoId)
                 guard !Task.isCancelled else { return }
@@ -112,6 +103,21 @@ final class ShortsModel: ObservableObject {
         await detailsLoaded
         guard !Task.isCancelled else { return }
         await loadMoreIfNeeded(after: video)
+    }
+
+    /// Shorts from the sequence arrive as bare IDs, so the stream names them.
+    private func fillIn(_ video: YouTubeVideo, from stream: LoadedStream) {
+        guard video.title.isEmpty, let index = shorts.firstIndex(where: { $0.videoId == video.videoId }) else { return }
+        shorts[index].title = stream.title ?? ""
+        shorts[index].channelTitle = stream.channelTitle
+        shorts[index].channelId = stream.channelId
+    }
+
+    /// So the next swipe finds its address ready.
+    private func preloadNext(after video: YouTubeVideo) {
+        guard let index = shorts.firstIndex(where: { $0.videoId == video.videoId }), shorts.indices.contains(index + 1) else { return }
+        let next = shorts[index + 1].videoId
+        Task { _ = try? await StreamLoader.load(videoId: next, maxHeight: 1080) }
     }
 
     private func loadDetails(of video: YouTubeVideo) async {
