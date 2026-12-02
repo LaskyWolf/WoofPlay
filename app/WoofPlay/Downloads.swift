@@ -548,9 +548,7 @@ final class DownloadStore: ObservableObject {
                     try handle.write(contentsOf: segment)
                     bytes += Int64(segment.count)
                     done += 1
-                    if let current = active.first?.fraction, done / total - current >= 0.01 {
-                        active[0].fraction = done / total
-                    }
+                    noteProgress(done / total)
                 }
                 try handle.close()
                 try? FileManager.default.removeItem(at: destination)
@@ -559,14 +557,26 @@ final class DownloadStore: ObservableObject {
             }
             guard generation == startedIn else { throw CancellationError() }
         } catch {
-            for (_, file) in files { try? FileManager.default.removeItem(at: folder.appending(path: file + partialSuffix)) }
-            for file in saved { try? FileManager.default.removeItem(at: file) }
+            Self.removeLeftovers(files.map(\.1), partialSuffix: partialSuffix, saved: saved, in: folder)
             throw error
         }
         lastReport = "Last download: \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) in \(Int(Date().timeIntervalSince(started))) s (SABR)"
         items.insert(Item(video: video, videoFile: files[0].1, audioFile: files[1].1), at: 0)
         save()
         fetchDetails(of: video.videoId)
+    }
+
+    /// Moves the bar in steps of 1%, so it doesn't redraw for every segment.
+    private func noteProgress(_ fraction: Double) {
+        if let current = active.first?.fraction, fraction - current >= 0.01 {
+            active[0].fraction = fraction
+        }
+    }
+
+    /// A failed segment download leaves no files behind, finished or not.
+    private static func removeLeftovers(_ names: [String], partialSuffix: String, saved: [URL], in folder: URL) {
+        for file in names { try? FileManager.default.removeItem(at: folder.appending(path: file + partialSuffix)) }
+        for file in saved { try? FileManager.default.removeItem(at: file) }
     }
 
     /// A whole file in one request when YouTube doesn't say how big it is.
