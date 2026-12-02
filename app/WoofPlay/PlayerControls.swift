@@ -92,6 +92,15 @@ struct PlayerControls: View {
         .task(id: isLoading) { await updateSpinner() }
     }
 
+    /// Under the controls, as on YouTube, so the cards never cover a button.
+    @ViewBuilder
+    private var endScreenLayer: some View {
+        if !showsControls && panel == nil && !router.endScreen.isEmpty {
+            EndScreenOverlay(clock: player.clock, elements: router.endScreen, aspect: player.videoAspect, fills: isFullscreen && fillsScreen)
+                .transition(.opacity)
+        }
+    }
+
     /// The spinner waits a moment, so a short stall doesn't flash it.
     private func updateSpinner() async {
         guard isLoading else {
@@ -106,11 +115,7 @@ struct PlayerControls: View {
     private var layers: some View {
         touchSurface
 
-        // Under the controls, as on YouTube, so the cards never cover a button.
-        if !showsControls && panel == nil && !router.endScreen.isEmpty {
-            EndScreenOverlay(clock: player.clock, elements: router.endScreen, aspect: player.videoAspect, fills: isFullscreen && fillsScreen)
-                .transition(.opacity)
-        }
+        endScreenLayer
         if isStarting || showsSpinner {
             ProgressView().tint(.white).controlSize(.large).allowsHitTesting(false)
         }

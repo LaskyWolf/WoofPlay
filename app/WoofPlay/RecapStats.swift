@@ -306,13 +306,18 @@ struct BadgeTally {
         seconds += watch.seconds
         addDayTime(watch)
         if watch.hasHour { addClock(watch, at: date) }
+        addHabits(watch, at: date)
+        if watch.isPlay, watch.kind != .short { addPlay(watch) }
+
+        for kind in RecapBadge.Kind.allCases where earned[kind] == nil && isMet(kind) { earned[kind] = date }
+    }
+
+    /// Weekends, the kind of video, Twitch, and speed changes.
+    private mutating func addHabits(_ watch: Watch, at date: Date) {
         if Recap.calendar.isDateInWeekend(date) { shareSeconds[.weekendWarrior, default: 0] += watch.seconds }
         addKind(of: watch)
         if Twitch.isTwitch(watch.videoId) { twitchSeconds += watch.seconds }
         if watch.changedSpeed { changedSpeed += 1 }
-        if watch.isPlay, watch.kind != .short { addPlay(watch) }
-
-        for kind in RecapBadge.Kind.allCases where earned[kind] == nil && isMet(kind) { earned[kind] = date }
     }
 
     /// Time watched today, toward the daily habit and the marathon.

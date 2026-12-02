@@ -269,19 +269,11 @@ enum StreamLoader {
         var attempts: [String] = []
         var isLive = false
         var needsRenewal = false
-        for client in directClients {
-            do {
-                switch try await attempt(client, videoId: videoId, maxHeight: maxHeight, providers: providers) {
-                case .played(let stream):
-                    return stream
-                case .failed(let reason, let wasLive, let wasBotCheck):
-                    attempts.append("\(client.clientName): \(reason)")
-                    isLive = isLive || wasLive
-                    needsRenewal = needsRenewal || wasBotCheck
-                }
-            } catch {
-                attempts.append("\(client.clientName): \(error.localizedDescription)")
-            }
+        if let stream = await directStream(
+            videoId: videoId, maxHeight: maxHeight, providers: providers,
+            attempts: &attempts, isLive: &isLive, needsRenewal: &needsRenewal
+        ) {
+            return stream
         }
 
         // The fallback below only finds files, which a live stream doesn't have.
@@ -300,6 +292,28 @@ enum StreamLoader {
             attempts.append("Fallback: \(error.localizedDescription)")
             throw StreamFailure(attempts: attempts, needsRenewal: needsRenewal)
         }
+    }
+
+    /// The first of `directClients` that plays. Each one that doesn't is noted in `attempts`.
+    private static func directStream(
+        videoId: String, maxHeight: Int, providers: StreamResolveProviders,
+        attempts: inout [String], isLive: inout Bool, needsRenewal: inout Bool
+    ) async -> LoadedStream? {
+        for client in directClients {
+            do {
+                switch try await attempt(client, videoId: videoId, maxHeight: maxHeight, providers: providers) {
+                case .played(let stream):
+                    return stream
+                case .failed(let reason, let wasLive, let wasBotCheck):
+                    attempts.append("\(client.clientName): \(reason)")
+                    isLive = isLive || wasLive
+                    needsRenewal = needsRenewal || wasBotCheck
+                }
+            } catch {
+                attempts.append("\(client.clientName): \(error.localizedDescription)")
+            }
+        }
+        return nil
     }
 
     /// What one client gave: a stream, or why not.

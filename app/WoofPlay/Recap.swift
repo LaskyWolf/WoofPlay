@@ -325,7 +325,7 @@ final class AccountHistory {
         var total = 0
         var isComplete = false
         for number in 1...Self.maxPages {
-            if number > 1 { try? await Task.sleep(for: Self.pause) }
+            await wait(beforePage: number)
             guard let json = await historyPage(body, in: storage) else { break }
             let previous = day
             let page = await offMain { Self.page(in: json, after: previous, today: today) }
@@ -343,6 +343,12 @@ final class AccountHistory {
         let isSaved = await save(unsaved, completeOn: isComplete ? WatchLog.milliseconds(today) : nil, in: storage)
         logRead(total: total, readAny: day != nil, isComplete: isComplete)
         return isComplete && isSaved
+    }
+
+    /// Every page after the first waits a moment, to ask YouTube slowly.
+    private func wait(beforePage page: Int) async {
+        guard page > 1 else { return }
+        try? await Task.sleep(for: Self.pause)
     }
 
     /// Saves what was read so far, on the pages `savesAfter` picks. False when saving failed.
