@@ -652,12 +652,7 @@ struct PlaylistPage: View {
     private var list: some View {
         let rows = model.playlistRows
         return List {
-            // In landscape the header sits in its own column instead.
-            if verticalSizeClass != .compact {
-                header
-                    .padding(.bottom, isLiked ? Layout.chipSpacing : 0)
-                    .bareListRow()
-            }
+            headerRow
             if isLiked, !rows.isEmpty {
                 sortMenu.bareListRow()
             }
@@ -665,16 +660,7 @@ struct PlaylistPage: View {
                 LoadingRows(kind: .compact).bareListRow()
             }
             if rows.isEmpty, !model.isLoading {
-                ContentUnavailableView {
-                    if model.errorText == nil {
-                        Label("No Videos", systemImage: "play.rectangle")
-                    } else {
-                        PupLabel(title: "Couldn't Load", page: .error)
-                    }
-                } description: {
-                    if let errorText = model.errorText { Text(errorText) }
-                }
-                .bareListRow()
+                unavailableRow
             }
             ForEach(rows, id: \.video.videoId) { item in
                 row(item.video, item.extras, isLast: item.video.videoId == rows.last?.video.videoId)
@@ -694,6 +680,30 @@ struct PlaylistPage: View {
         .environment(\.defaultMinListRowHeight, 1)
         .environment(\.playlistVideos, videos)
         .scrollingBackdrop(url: cover)
+    }
+
+    @ViewBuilder
+    private var headerRow: some View {
+        // In landscape the header sits in its own column instead.
+        if verticalSizeClass != .compact {
+            header
+                .padding(.bottom, isLiked ? Layout.chipSpacing : 0)
+                .bareListRow()
+        }
+    }
+
+    @ViewBuilder
+    private var unavailableRow: some View {
+        ContentUnavailableView {
+            if model.errorText == nil {
+                Label("No Videos", systemImage: "play.rectangle")
+            } else {
+                PupLabel(title: "Couldn't Load", page: .error)
+            }
+        } description: {
+            if let errorText = model.errorText { Text(errorText) }
+        }
+        .bareListRow()
     }
 
     private var toolbarItems: some ToolbarContent {

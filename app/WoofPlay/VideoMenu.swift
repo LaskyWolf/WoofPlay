@@ -117,22 +117,10 @@ struct VideoMenuItems: View {
         .controlGroupStyle(.compactMenu)
 
         Section {
-            if !video.isShort {
-                Button("Play Next", systemImage: "text.insert") { router.playNext(video) }
-                Button("Add to Queue", systemImage: "text.append") { router.addToQueue(video) }
-                if WatchTogether.shared.isGuest {
-                    Button("Suggest to Room", systemImage: "person.2.wave.2") { WatchTogether.shared.suggest(video) }
-                }
-            }
+            queueButtons
         }
 
-        if isDeArrowOn, !OriginalCovers.shared.isMissing(video.videoId), DeArrow.cached(video.videoId)?.usesOwnCover != true {
-            Section {
-                Button(OriginalCovers.shared.isChosen(video.videoId) ? "Show Community Cover" : "Show Original Cover", systemImage: "photo") {
-                    OriginalCovers.shared.toggle(video.videoId)
-                }
-            }
-        }
+        coverSection
 
         Section {
             if !video.isShort {
@@ -148,46 +136,83 @@ struct VideoMenuItems: View {
                     await MainActor.run { UINotificationFeedbackGenerator().notificationOccurred(.success) }
                 }
             }
-            if let item = DownloadStore.shared.items.first(where: { $0.id == video.videoId }) {
-                Button("Delete Download", systemImage: "trash", role: .destructive) {
-                    DownloadStore.shared.delete(item)
-                }
-            } else {
-                Button("Download", systemImage: "arrow.down.to.line") {
-                    router.run { try await DownloadStore.shared.download(video, from: playlistVideos, maxHeight: router.maxHeight) }
-                }
-            }
+            downloadButton
             if let onSelect {
                 Button("Select", systemImage: "checkmark.circle", action: onSelect)
             }
             if let onRemoveFromPlaylist {
                 Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive, action: onRemoveFromPlaylist)
             }
-            if !feedback.isEmpty {
-                Menu("More", systemImage: "ellipsis.circle") {
-                    ForEach(feedback, id: \.token) { action in
-                        Button(action.title) {
-                            onRemove?()
-                            router.run {
-                                _ = try await YouTubeAPI.post("feedback", body: ["feedbackTokens": [action.token]])
-                            }
+            feedbackMenu
+            goToMenu
+        }
+    }
+
+    @ViewBuilder
+    private var queueButtons: some View {
+        if !video.isShort {
+            Button("Play Next", systemImage: "text.insert") { router.playNext(video) }
+            Button("Add to Queue", systemImage: "text.append") { router.addToQueue(video) }
+            if WatchTogether.shared.isGuest {
+                Button("Suggest to Room", systemImage: "person.2.wave.2") { WatchTogether.shared.suggest(video) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var coverSection: some View {
+        if isDeArrowOn, !OriginalCovers.shared.isMissing(video.videoId), DeArrow.cached(video.videoId)?.usesOwnCover != true {
+            Section {
+                Button(OriginalCovers.shared.isChosen(video.videoId) ? "Show Community Cover" : "Show Original Cover", systemImage: "photo") {
+                    OriginalCovers.shared.toggle(video.videoId)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var downloadButton: some View {
+        if let item = DownloadStore.shared.items.first(where: { $0.id == video.videoId }) {
+            Button("Delete Download", systemImage: "trash", role: .destructive) {
+                DownloadStore.shared.delete(item)
+            }
+        } else {
+            Button("Download", systemImage: "arrow.down.to.line") {
+                router.run { try await DownloadStore.shared.download(video, from: playlistVideos, maxHeight: router.maxHeight) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var feedbackMenu: some View {
+        if !feedback.isEmpty {
+            Menu("More", systemImage: "ellipsis.circle") {
+                ForEach(feedback, id: \.token) { action in
+                    Button(action.title) {
+                        onRemove?()
+                        router.run {
+                            _ = try await YouTubeAPI.post("feedback", body: ["feedbackTokens": [action.token]])
                         }
                     }
                 }
             }
-            if collaborators.count > 1 {
-                Menu("Go To", systemImage: "arrow.forward.circle") {
-                    ForEach(collaborators) { creator in
-                        Button(creator.name, systemImage: "person.crop.circle") {
-                            router.openChannel(creator.channelId)
-                        }
+        }
+    }
+
+    @ViewBuilder
+    private var goToMenu: some View {
+        if collaborators.count > 1 {
+            Menu("Go To", systemImage: "arrow.forward.circle") {
+                ForEach(collaborators) { creator in
+                    Button(creator.name, systemImage: "person.crop.circle") {
+                        router.openChannel(creator.channelId)
                     }
                 }
-            } else if let channelId = video.channelId {
-                Menu("Go To", systemImage: "arrow.forward.circle") {
-                    Button(video.channelTitle ?? "Channel", systemImage: "person.crop.circle") {
-                        router.openChannel(channelId)
-                    }
+            }
+        } else if let channelId = video.channelId {
+            Menu("Go To", systemImage: "arrow.forward.circle") {
+                Button(video.channelTitle ?? "Channel", systemImage: "person.crop.circle") {
+                    router.openChannel(channelId)
                 }
             }
         }

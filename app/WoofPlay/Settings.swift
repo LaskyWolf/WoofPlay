@@ -180,29 +180,7 @@ private struct ProfileView: View {
 
     var body: some View {
         List {
-            Section {
-                VStack(spacing: 10) {
-                    Button {
-                        isEditingPicture = true
-                    } label: {
-                        Avatar(url: session.account?.thumbnailUrl, size: 96).overlay(alignment: .bottomTrailing) {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.primary)
-                                .frame(width: 32, height: 32)
-                                .glassEffect(.regular, in: .circle)
-                        }
-                    }
-                    .buttonStyle(ZoomPressStyle())
-                    .accessibilityLabel("Change Profile Picture")
-                    Text(session.account?.name ?? "YouTube").font(.title2.bold())
-                    if let handle = session.account?.channelHandle {
-                        Text(handle).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-            }
+            profileHeader
             if let email = session.account?.email {
                 Section {
                     LabeledContent("Email", value: email)
@@ -214,86 +192,12 @@ private struct ProfileView: View {
             } header: {
                 Text("Sync")
             }
-            Section {
-                ForEach(session.accounts) { saved in
-                    Button {
-                        guard saved.id != session.currentAccountId else { return }
-                        router.close()
-                        Task { await session.switchTo(saved) }
-                    } label: {
-                        HStack(spacing: Layout.rowSpacing) {
-                            Avatar(url: saved.thumbnailUrl, size: 32)
-                            Text(saved.name).foregroundStyle(.primary).lineLimit(1)
-                            Spacer(minLength: 0)
-                            if saved.id == session.currentAccountId {
-                                Image(systemName: "checkmark").foregroundStyle(.tint)
-                            }
-                        }
-                        .contentShape(.rect)
-                    }
-                    .accessibilityAddTraits(saved.id == session.currentAccountId ? .isSelected : [])
-                }
-                // Shown only: Twitch holds one account, and Sign Out below removes it.
-                if twitch.isSignedIn {
-                    HStack(spacing: Layout.rowSpacing) {
-                        Avatar(url: twitchAvatar, size: 32)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(twitch.login ?? "Signed In").lineLimit(1)
-                            Text(AccountPlatform.twitch.rawValue).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                Button("Add Account", systemImage: "person.badge.plus") { choosesPlatform = true }
-                    .confirmationDialog("Add an account from", isPresented: $choosesPlatform, titleVisibility: .visible) {
-                        ForEach(AccountPlatform.allCases) { platform in
-                            // Twitch holds one account at a time.
-                            if platform != .twitch || !twitch.isSignedIn {
-                                Button(platform.rawValue) { adding = platform }
-                            }
-                        }
-                    }
-            } header: {
-                Text("Accounts")
-            } footer: {
-                Text(downloads.active.isEmpty
-                    ? "Each account keeps its own downloads, watch progress, recaps and badges."
-                    : "You can change account when your downloads finish.")
-            }
-            .disabled(!downloads.active.isEmpty)
+            accountsSection
             Section {
                 Button("Sign Out", role: .destructive) { confirmsSignOut = true }
                     .disabled(!downloads.active.isEmpty)
             }
-            Section {
-                LabeledContent("Version", value: "\(AppUpdate.currentVersion) (\(AppUpdate.currentBuild))")
-                if let release = AppUpdate.shared.available {
-                    Link(destination: release.page) {
-                        Label("WoofPlay \(release.version) Is Available", systemImage: "arrow.down.app")
-                    }
-                } else {
-                    Button {
-                        Task { await AppUpdate.shared.check() }
-                    } label: {
-                        HStack {
-                            Label("Check for Updates", systemImage: "arrow.triangle.2.circlepath")
-                            Spacer(minLength: Layout.chipSpacing)
-                            if AppUpdate.shared.isChecking {
-                                ProgressView()
-                            } else if AppUpdate.shared.didCheck {
-                                Text(AppUpdate.shared.errorText ?? "Up to Date")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .disabled(AppUpdate.shared.isChecking)
-                }
-            } header: {
-                Text("App")
-            } footer: {
-                Text("Compares this version with the newest release on GitHub.")
-            }
+            appSection
         }
         .listSectionSpacing(.compact)
         .recapShelf(recap)
@@ -333,6 +237,117 @@ private struct ProfileView: View {
                     TwitchLive.shared.clear()
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var profileHeader: some View {
+        Section {
+            VStack(spacing: 10) {
+                Button {
+                    isEditingPicture = true
+                } label: {
+                    Avatar(url: session.account?.thumbnailUrl, size: 96).overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 32, height: 32)
+                            .glassEffect(.regular, in: .circle)
+                    }
+                }
+                .buttonStyle(ZoomPressStyle())
+                .accessibilityLabel("Change Profile Picture")
+                Text(session.account?.name ?? "YouTube").font(.title2.bold())
+                if let handle = session.account?.channelHandle {
+                    Text(handle).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    @ViewBuilder
+    private var accountsSection: some View {
+        Section {
+            ForEach(session.accounts) { saved in
+                Button {
+                    guard saved.id != session.currentAccountId else { return }
+                    router.close()
+                    Task { await session.switchTo(saved) }
+                } label: {
+                    HStack(spacing: Layout.rowSpacing) {
+                        Avatar(url: saved.thumbnailUrl, size: 32)
+                        Text(saved.name).foregroundStyle(.primary).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if saved.id == session.currentAccountId {
+                            Image(systemName: "checkmark").foregroundStyle(.tint)
+                        }
+                    }
+                    .contentShape(.rect)
+                }
+                .accessibilityAddTraits(saved.id == session.currentAccountId ? .isSelected : [])
+            }
+            // Shown only: Twitch holds one account, and Sign Out below removes it.
+            if twitch.isSignedIn {
+                HStack(spacing: Layout.rowSpacing) {
+                    Avatar(url: twitchAvatar, size: 32)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(twitch.login ?? "Signed In").lineLimit(1)
+                        Text(AccountPlatform.twitch.rawValue).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Button("Add Account", systemImage: "person.badge.plus") { choosesPlatform = true }
+                .confirmationDialog("Add an account from", isPresented: $choosesPlatform, titleVisibility: .visible) {
+                    ForEach(AccountPlatform.allCases) { platform in
+                        // Twitch holds one account at a time.
+                        if platform != .twitch || !twitch.isSignedIn {
+                            Button(platform.rawValue) { adding = platform }
+                        }
+                    }
+                }
+        } header: {
+            Text("Accounts")
+        } footer: {
+            Text(downloads.active.isEmpty
+                ? "Each account keeps its own downloads, watch progress, recaps and badges."
+                : "You can change account when your downloads finish.")
+        }
+        .disabled(!downloads.active.isEmpty)
+    }
+
+    @ViewBuilder
+    private var appSection: some View {
+        Section {
+            LabeledContent("Version", value: "\(AppUpdate.currentVersion) (\(AppUpdate.currentBuild))")
+            if let release = AppUpdate.shared.available {
+                Link(destination: release.page) {
+                    Label("WoofPlay \(release.version) Is Available", systemImage: "arrow.down.app")
+                }
+            } else {
+                Button {
+                    Task { await AppUpdate.shared.check() }
+                } label: {
+                    HStack {
+                        Label("Check for Updates", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer(minLength: Layout.chipSpacing)
+                        if AppUpdate.shared.isChecking {
+                            ProgressView()
+                        } else if AppUpdate.shared.didCheck {
+                            Text(AppUpdate.shared.errorText ?? "Up to Date")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(AppUpdate.shared.isChecking)
+            }
+        } header: {
+            Text("App")
+        } footer: {
+            Text("Compares this version with the newest release on GitHub.")
         }
     }
 }
