@@ -160,6 +160,11 @@ enum StreamLoader {
         assert(originalAudio(in: [dub, compressed, original], url: { $0 }, stable: true) == [compressed])
         assert(originalAudio(in: [dub, compressed], url: { $0 }, stable: false) == [compressed])
         assert(originalAudio(in: ["https://a.com/plain", dub], url: { $0 }, stable: false) == ["https://a.com/plain", dub])
+        assert(isBotCheck(status: "LOGIN_REQUIRED", reason: "Accedi per confermare"))
+        assert(isBotCheck(status: "UNPLAYABLE", reason: "Sign in to confirm you're Not a Bot"))
+        assert(isBotCheck(status: "ERROR", reason: "The page needs to be reloaded."))
+        assert(!isBotCheck(status: "UNPLAYABLE", reason: "This video is private"))
+        assert(!isBotCheck(status: nil, reason: nil))
     }
 
     /// The clients tried first for streams can return no storyboard, so this asks the iOS client.
@@ -276,11 +281,7 @@ enum StreamLoader {
                 )
                 guard response.isPlayable, let data = response.streamingData else {
                     let status = response.playabilityStatus
-                    // The bot check comes as LOGIN_REQUIRED in every language; the words cover the TV client's reload.
-                    let reason = status?.reason?.lowercased() ?? ""
-                    if status?.status == "LOGIN_REQUIRED" || reason.contains("not a bot") || reason.contains("reloaded") {
-                        needsRenewal = true
-                    }
+                    if isBotCheck(status: status?.status, reason: status?.reason) { needsRenewal = true }
                     attempts.append("\(client.clientName): \(status?.reason ?? status?.status ?? "no streams")")
                     continue
                 }
@@ -295,28 +296,12 @@ enum StreamLoader {
                     }
                     return LoadedStream(url: hls, summary: "\(client.clientName) · Live HLS", captions: captions, isLive: true, title: details?.title, channelTitle: details?.author, channelId: details?.channelId)
                 }
-                // The short side, so a vertical 1080x1920 Short counts as 1080p.
-                let formats = ((data.formats ?? []) + (data.adaptiveFormats ?? []))
-                    .filter { min($0.width ?? 0, $0.height ?? 0) <= maxHeight }
-                if let video = FormatSelector.bestVideoOnlyFormat(from: hardwareDecoded(in: formats, codec: \.codec)),
-                   let videoURL = try? await address(of: video, token: token, providers: providers),
-                   let audio = FormatSelector.bestAudioFormat(from: originalAudio(in: formats, url: \.url), preference: .high),
-                   let audioURL = try? await address(of: audio, token: token, providers: providers) {
-                    let duration = response.videoDetails?.lengthSeconds.flatMap(Int.init)
-                    return LoadedStream(
-                        url: StreamFallback.combineVideoAndAudio(videoURL: videoURL, audioURL: audioURL, duration: duration),
-                        summary: "\(client.clientName) · \(min(video.width ?? 0, video.height ?? 0))p · \(video.codec)",
-                        captions: captions,
-                        videoURL: videoURL,
-                        audioURL: audioURL,
-                        videoSize: video.contentLength.flatMap(Int64.init),
-                        audioSize: audio.contentLength.flatMap(Int64.init),
-                        duration: duration,
-                        client: client,
-                        title: details?.title,
-                        channelTitle: details?.author,
-                        channelId: details?.channelId
-                    )
+                let formats = (data.formats ?? []) + (data.adaptiveFormats ?? [])
+                if let stream = await directPair(
+                    formats, response: response, client: client, maxHeight: maxHeight,
+                    token: token, providers: providers, captions: captions
+                ) {
+                    return stream
                 }
                 if let hls = data.hlsManifestUrl {
                     return LoadedStream(url: hls, summary: "\(client.clientName) · HLS", captions: captions, title: details?.title, channelTitle: details?.author, channelId: details?.channelId)
@@ -352,6 +337,41 @@ enum StreamLoader {
             attempts.append("Fallback: \(error.localizedDescription)")
             throw StreamFailure(attempts: attempts, needsRenewal: needsRenewal)
         }
+    }
+
+    /// The bot check comes as LOGIN_REQUIRED in every language; the words cover the TV client's reload.
+    private static func isBotCheck(status: String?, reason: String?) -> Bool {
+        let reason = reason?.lowercased() ?? ""
+        return status == "LOGIN_REQUIRED" || reason.contains("not a bot") || reason.contains("reloaded")
+    }
+
+    /// Separate video and audio files from one client, or nil when it has no pair that plays here.
+    private static func directPair(
+        _ formats: [Format], response: PlayerResponse, client: YouTubeClient, maxHeight: Int,
+        token: PoTokenResult?, providers: StreamResolveProviders, captions: [YouTubeCaptionTrack]
+    ) async -> LoadedStream? {
+        // The short side, so a vertical 1080x1920 Short counts as 1080p.
+        let formats = formats.filter { min($0.width ?? 0, $0.height ?? 0) <= maxHeight }
+        guard let video = FormatSelector.bestVideoOnlyFormat(from: hardwareDecoded(in: formats, codec: \.codec)),
+              let videoURL = try? await address(of: video, token: token, providers: providers),
+              let audio = FormatSelector.bestAudioFormat(from: originalAudio(in: formats, url: \.url), preference: .high),
+              let audioURL = try? await address(of: audio, token: token, providers: providers) else { return nil }
+        let details = response.videoDetails
+        let duration = details?.lengthSeconds.flatMap(Int.init)
+        return LoadedStream(
+            url: StreamFallback.combineVideoAndAudio(videoURL: videoURL, audioURL: audioURL, duration: duration),
+            summary: "\(client.clientName) · \(min(video.width ?? 0, video.height ?? 0))p · \(video.codec)",
+            captions: captions,
+            videoURL: videoURL,
+            audioURL: audioURL,
+            videoSize: video.contentLength.flatMap(Int64.init),
+            audioSize: audio.contentLength.flatMap(Int64.init),
+            duration: duration,
+            client: client,
+            title: details?.title,
+            channelTitle: details?.author,
+            channelId: details?.channelId
+        )
     }
 
     private static func preferredStability(_ audio: [SABRFormat]) -> [SABRFormat] {
