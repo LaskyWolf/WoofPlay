@@ -23,111 +23,136 @@ struct TabHeader: View {
 
     var body: some View {
         HStack(alignment: .center) {
-            ZStack(alignment: .leading) {
-                if Connectivity.shared.isOffline {
-                    OfflineTitle()
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.7, anchor: .leading).combined(with: .opacity),
-                            removal: .opacity
-                        ))
-                } else {
-                    Text(title)
-                        .font(isCompact ? .title2 : .largeTitle)
-                        .fontWeight(.bold)
-                        .transition(.blurReplace)
-                }
-            }
-            .animation(UIAccessibility.isReduceMotionEnabled ? .easeOut(duration: 0.2) : .smooth(duration: 0.5), value: Connectivity.shared.isOffline)
-            if let inline {
-                ZStack(alignment: .leading) {
-                    // Keeps the width when the tab's filters are empty, so the icons stay on the right.
-                    Color.clear.frame(height: 0)
-                    inline
-                        // The chips scroll in from under the title and out under the icons.
-                        .mask {
-                            HStack(spacing: 0) {
-                                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                                    .frame(width: Self.filterFade)
-                                Color.black
-                                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                                    .frame(width: Self.filterFade)
-                            }
-                        }
-                }
-            } else {
-                Spacer()
-            }
+            titleView
+            inlineFilters
             // The targets are 44 pt, so a small gap keeps the icons as far apart as they look.
-            HStack(spacing: Layout.cardSpacing) {
-                if let onAdd {
-                    Button {
-                        addTaps += 1
-                        onAdd()
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                            .glyphMotion(.plusTurn, trigger: addTaps)
-                            .frame(width: 44, height: 44)
-                            .contentShape(.rect)
-                    }
-                    .accessibilityLabel("New Playlist")
-                }
-                if let incognito {
-                    Button { incognito.wrappedValue.toggle() } label: {
-                        Image(systemName: "eyeglasses")
-                            .font(.title3)
-                            .foregroundStyle(incognito.wrappedValue ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                            .glyphMotion(incognito.wrappedValue ? .glassesOn : .glassesOff, trigger: incognito.wrappedValue)
-                            .frame(width: 44, height: 44)
-                            .contentShape(.rect)
-                    }
-                    .accessibilityLabel(incognito.wrappedValue ? "Turn Off Incognito" : "Turn On Incognito")
-                    .sensoryFeedback(.selection, trigger: incognito.wrappedValue)
-                }
-                NavigationLink(value: HeaderRoute.notifications) {
-                    Image(systemName: "bell")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .glyphMotion(session.unseenNotifications > 0 ? .bellRing : nil, trigger: session.unseenNotifications)
-                        .frame(width: 44, height: 44)
-                        .overlay(alignment: .topTrailing) { badge }
-                        .contentShape(.rect)
-                }
-                .accessibilityLabel(session.unseenNotifications > 0 ? "Notifications, \(session.unseenNotifications) unread" : "Notifications")
-
-                NavigationLink(value: HeaderRoute.history) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .glyphMotion(.clockBack, trigger: historyTaps)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .simultaneousGesture(TapGesture().onEnded { historyTaps += 1 })
-                .accessibilityLabel("History")
-
-                NavigationLink(value: HeaderRoute.settings) {
-                    Avatar(url: session.account?.thumbnailUrl, size: 28)
-                        .frame(width: 36, height: 36)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .overlay(alignment: .topTrailing) {
-                            if AppUpdate.shared.available != nil {
-                                Circle()
-                                    .fill(.tint)
-                                    .frame(width: 10, height: 10)
-                                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
-                            }
-                        }
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .accessibilityLabel(AppUpdate.shared.available != nil ? "Settings, update available" : "Settings")
-            }
-            .buttonStyle(.plain)
+            iconButtons
         }
         .padding(.horizontal, Layout.screenPadding)
         .padding(.vertical, isCompact ? 0 : Layout.chipSpacing)
+    }
+
+    @ViewBuilder
+    private var titleView: some View {
+        ZStack(alignment: .leading) {
+            if Connectivity.shared.isOffline {
+                OfflineTitle()
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.7, anchor: .leading).combined(with: .opacity),
+                        removal: .opacity
+                    ))
+            } else {
+                Text(title)
+                    .font(isCompact ? .title2 : .largeTitle)
+                    .fontWeight(.bold)
+                    .transition(.blurReplace)
+            }
+        }
+        .animation(UIAccessibility.isReduceMotionEnabled ? .easeOut(duration: 0.2) : .smooth(duration: 0.5), value: Connectivity.shared.isOffline)
+    }
+
+    @ViewBuilder
+    private var inlineFilters: some View {
+        if let inline {
+            ZStack(alignment: .leading) {
+                // Keeps the width when the tab's filters are empty, so the icons stay on the right.
+                Color.clear.frame(height: 0)
+                inline
+                    // The chips scroll in from under the title and out under the icons.
+                    .mask {
+                        HStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: Self.filterFade)
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: Self.filterFade)
+                        }
+                    }
+            }
+        } else {
+            Spacer()
+        }
+    }
+
+    @ViewBuilder
+    private var iconButtons: some View {
+        HStack(spacing: Layout.cardSpacing) {
+            addButton
+            incognitoButton
+            NavigationLink(value: HeaderRoute.notifications) {
+                Image(systemName: "bell")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .glyphMotion(session.unseenNotifications > 0 ? .bellRing : nil, trigger: session.unseenNotifications)
+                    .frame(width: 44, height: 44)
+                    .overlay(alignment: .topTrailing) { badge }
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel(session.unseenNotifications > 0 ? "Notifications, \(session.unseenNotifications) unread" : "Notifications")
+
+            NavigationLink(value: HeaderRoute.history) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .glyphMotion(.clockBack, trigger: historyTaps)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .simultaneousGesture(TapGesture().onEnded { historyTaps += 1 })
+            .accessibilityLabel("History")
+
+            NavigationLink(value: HeaderRoute.settings) {
+                Avatar(url: session.account?.thumbnailUrl, size: 28)
+                    .frame(width: 36, height: 36)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .overlay(alignment: .topTrailing) {
+                        if AppUpdate.shared.available != nil {
+                            Circle()
+                                .fill(.tint)
+                                .frame(width: 10, height: 10)
+                                .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel(AppUpdate.shared.available != nil ? "Settings, update available" : "Settings")
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var addButton: some View {
+        if let onAdd {
+            Button {
+                addTaps += 1
+                onAdd()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .glyphMotion(.plusTurn, trigger: addTaps)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("New Playlist")
+        }
+    }
+
+    @ViewBuilder
+    private var incognitoButton: some View {
+        if let incognito {
+            Button { incognito.wrappedValue.toggle() } label: {
+                Image(systemName: "eyeglasses")
+                    .font(.title3)
+                    .foregroundStyle(incognito.wrappedValue ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .glyphMotion(incognito.wrappedValue ? .glassesOn : .glassesOff, trigger: incognito.wrappedValue)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel(incognito.wrappedValue ? "Turn Off Incognito" : "Turn On Incognito")
+            .sensoryFeedback(.selection, trigger: incognito.wrappedValue)
+        }
     }
 
     @ViewBuilder
