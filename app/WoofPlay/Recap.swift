@@ -340,9 +340,14 @@ final class AccountHistory {
             body = ["continuation": next]
             guard await saveMidway(&unsaved, page: number, reached: oldest, in: storage) else { return false }
         }
-        let isSaved = await save(unsaved, completeOn: isComplete ? WatchLog.milliseconds(today) : nil, in: storage)
+        let isSaved = await saveRest(unsaved, isComplete: isComplete, today: today, in: storage)
         logRead(total: total, readAny: day != nil, isComplete: isComplete)
         return isComplete && isSaved
+    }
+
+    /// Saves what's left. A complete read also records today as the day the history was read in full.
+    private func saveRest(_ unsaved: [Watch], isComplete: Bool, today: Date, in storage: String) async -> Bool {
+        await save(unsaved, completeOn: isComplete ? WatchLog.milliseconds(today) : nil, in: storage)
     }
 
     /// The next page's token, or nil once the history reaches what's already saved, or the last page allowed.
