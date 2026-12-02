@@ -97,6 +97,7 @@ struct TwitchAdFilter {
         assert(first.segments == 0 && first.isAd)
         assert(abs((first.adEnds ?? .distantPast).timeIntervalSince(date("2026-11-15T10:05:36.918Z")!)) < 0.01)
         assert(!first.playlist.contains("ad-init") && !first.playlist.contains("ad1"))
+        assert(first.playlist.contains("#EXT-X-MEDIA-SEQUENCE:0\n"), "a playlist of only ads still has a number")
 
         let mixed = """
         #EXTM3U
@@ -117,6 +118,7 @@ struct TwitchAdFilter {
         let second = filter.clean(mixed)
         assert(second.segments == 2 && !second.isAd)
         assert(second.playlist.contains("#EXT-X-MEDIA-SEQUENCE:0\n"))
+        assert(second.playlist.hasPrefix("#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:6\n"))
         assert(second.playlist.components(separatedBy: "live-init").count == 2, "one init section")
         assert(!second.playlist.contains("ad1") && !second.playlist.contains("DISCONTINUITY"))
 
@@ -130,6 +132,15 @@ struct TwitchAdFilter {
         """)
         assert(third.playlist.contains("#EXT-X-MEDIA-SEQUENCE:1\n"))
         assert(third.playlist.contains("live-init"), "keeps the init section once it scrolled away")
+
+        let finished = filter.clean("""
+        #EXTM3U
+        #EXTINF:2.000,live
+        https://cdn/live3.mp4
+        #EXT-X-ENDLIST
+        """)
+        assert(finished.playlist.contains("#EXT-X-MEDIA-SEQUENCE:2\n"))
+        assert(finished.playlist.hasSuffix("https://cdn/live3.mp4\n#EXT-X-ENDLIST\n"), "a finished broadcast stays finished")
     }
 }
 
