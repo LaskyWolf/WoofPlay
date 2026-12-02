@@ -526,16 +526,7 @@ final class WatchTogether {
         let queueIds = upcoming.map(\.videoId)
 
         if video.videoId != sentTrackId {
-            var change = action(.changeTrack)
-            change.track = Self.track(for: video, duration: player.duration)
-            change.queue = upcoming.map { Self.track(for: $0) }
-            change.replaceQueue = true
-            connection?.send(LTMessage.playbackAction, change)
-            sentTrackId = video.videoId
-            // change_track leaves the room paused at 0; play follows once loaded.
-            sentPlaying = false
-            sentQueueIds = queueIds
-            lastPosition = nil
+            sendTrackChange(to: video, duration: player.duration, upcoming: upcoming)
             return
         }
         if queueIds != sentQueueIds {
@@ -558,6 +549,20 @@ final class WatchTogether {
             }
         }
         lastPosition = (position, Date())
+    }
+
+    /// The room moves to the host's new video, with the queue after it.
+    private func sendTrackChange(to video: YouTubeVideo, duration: Double, upcoming: ArraySlice<YouTubeVideo>) {
+        var change = action(.changeTrack)
+        change.track = Self.track(for: video, duration: duration)
+        change.queue = upcoming.map { Self.track(for: $0) }
+        change.replaceQueue = true
+        connection?.send(LTMessage.playbackAction, change)
+        sentTrackId = video.videoId
+        // change_track leaves the room paused at 0; play follows once loaded.
+        sentPlaying = false
+        sentQueueIds = upcoming.map(\.videoId)
+        lastPosition = nil
     }
 
     private func action(_ kind: LTPlayback.Action) -> LTPlayback {
