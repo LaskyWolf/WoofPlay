@@ -453,22 +453,23 @@ struct ShortsView: View {
 
     private func rail(_ video: YouTubeVideo) -> some View {
         let details = model.details
-        let isLiked = details?.likeStatus == "LIKE"
-        let isDisliked = details?.likeStatus == "DISLIKE"
+        let like = details.map(LikeState.init)
+        let isLiked = like?.isLiked ?? false
+        let isDisliked = like?.isDisliked ?? false
         return VStack(spacing: Layout.screenPadding) {
             Button {
                 likeTaps += 1
-                router.run { try await model.setLike(isLiked ? "INDIFFERENT" : "LIKE", video: video) }
+                router.run { try await model.setLike(like?.statusAfterLikeTap ?? "LIKE", video: video) }
             } label: {
-                RailLabel(icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup", text: (isLiked ? details?.likeCountLiked : details?.likeCount) ?? "Like", isActive: isLiked, motion: isLiked ? .deflate : .like(emojis: VideoFlavor.emojis(for: video.title)), trigger: likeTaps)
+                RailLabel(icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup", text: like?.likeText ?? "Like", isActive: isLiked, motion: isLiked ? .deflate : .like(emojis: VideoFlavor.emojis(for: video.title)), trigger: likeTaps)
             }
             .accessibilityLabel("Like")
             .accessibilityAddTraits(isLiked ? .isSelected : [])
             Button {
                 dislikeTaps += 1
-                router.run { try await model.setLike(isDisliked ? "INDIFFERENT" : "DISLIKE", video: video) }
+                router.run { try await model.setLike(like?.statusAfterDislikeTap ?? "DISLIKE", video: video) }
             } label: {
-                RailLabel(icon: isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown", text: details?.dislikeCount.map { ($0 + (isDisliked ? 1 : 0)).compactText } ?? "Dislike", isActive: isDisliked, motion: isDisliked ? .rise : .dislike, trigger: dislikeTaps)
+                RailLabel(icon: isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown", text: like?.dislikeText ?? "Dislike", isActive: isDisliked, motion: isDisliked ? .rise : .dislike, trigger: dislikeTaps)
             }
             .accessibilityLabel("Dislike")
             .accessibilityAddTraits(isDisliked ? .isSelected : [])
