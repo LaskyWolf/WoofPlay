@@ -343,10 +343,7 @@ final class CommentsModel: ObservableObject {
                     "flowId": route.flowId, "targetId": route.targetId, "flowState": state, "flowStateEntityKey": key
                 ])
                 let update = CommentsParser.parseReportFlowUpdate(json)
-                guard case .steps(let steps) = update.outcome else {
-                    if case .failure(let text) = update.outcome { throw YouTubeAPIError(errorDescription: text ?? "YouTube didn't accept the report.") }
-                    throw YouTubeAPIError(errorDescription: "YouTube didn't accept the report.")
-                }
+                let steps = try Self.reportSteps(in: update)
                 if let next = update.flowState { state = next }
                 if let next = update.flowStateEntityKey { key = next }
                 if let command = (state["abuseReportFlowState"] as? [String: Any])?["navigationCommand"] as? [String: Any], !command.isEmpty {
@@ -355,21 +352,36 @@ final class CommentsModel: ObservableObject {
                 }
                 let parsed = steps.map(CommentsParser.parseReportStep)
                 let step = parsed.first { $0.stepId != nil && $0.stepId == state["currentStepId"] as? String } ?? parsed.last
-                switch step?.page {
-                case .confirmation:
-                    notice = "Thanks. YouTube will review this comment."
-                    return
-                case .details:
-                    state["flowFormState"] = ["isValid": true]
-                case .signIn:
-                    throw YouTubeAPIError(errorDescription: "Sign in to report comments.")
-                default:
-                    throw YouTubeAPIError(errorDescription: "YouTube's report form changed, so WoofPlay can't send it.")
-                }
+                if try isConfirmed(after: step?.page, state: &state) { return }
             }
             throw YouTubeAPIError(errorDescription: "YouTube didn't finish the report.")
         } catch {
             errorText = error.localizedDescription
+        }
+    }
+
+    /// The steps YouTube moved the report to, or the error it gave instead.
+    private static func reportSteps(in update: CommentsParser.CommentReportFlowUpdate) throws -> [[String: Any]] {
+        guard case .steps(let steps) = update.outcome else {
+            if case .failure(let text) = update.outcome { throw YouTubeAPIError(errorDescription: text ?? "YouTube didn't accept the report.") }
+            throw YouTubeAPIError(errorDescription: "YouTube didn't accept the report.")
+        }
+        return steps
+    }
+
+    /// True on the confirmation. The details step is answered in `state`, and any other page is an error.
+    private func isConfirmed(after page: CommentsParser.CommentReportStep.Page?, state: inout [String: Any]) throws -> Bool {
+        switch page {
+        case .confirmation:
+            notice = "Thanks. YouTube will review this comment."
+            return true
+        case .details:
+            state["flowFormState"] = ["isValid": true]
+            return false
+        case .signIn:
+            throw YouTubeAPIError(errorDescription: "Sign in to report comments.")
+        default:
+            throw YouTubeAPIError(errorDescription: "YouTube's report form changed, so WoofPlay can't send it.")
         }
     }
 
