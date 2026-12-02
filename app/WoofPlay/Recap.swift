@@ -338,16 +338,24 @@ final class AccountHistory {
                 break
             }
             body = ["continuation": next]
-            if number <= Self.pagesPerSave || number.isMultiple(of: Self.pagesPerSave) {
+            if Self.savesAfter(page: number, every: Self.pagesPerSave) {
                 guard await save(unsaved, completeOn: nil, in: storage) else { return false }
                 unsaved = []
                 if !Task.isCancelled { reached = oldest }
             }
         }
         let isSaved = await save(unsaved, completeOn: isComplete ? WatchLog.milliseconds(today) : nil, in: storage)
-        let result = day == nil ? "no days could be read" : isComplete ? "complete" : "stopped early"
-        FileLog.shared.append("recap", "INFO", "YouTube history: \(total) videos, \(result)")
+        FileLog.shared.append("recap", "INFO", "YouTube history: \(total) videos, \(Self.outcome(readAny: day != nil, isComplete: isComplete))")
         return isComplete && isSaved
+    }
+
+    /// Each of the first `every` pages, then every `every` pages.
+    nonisolated static func savesAfter(page number: Int, every: Int) -> Bool {
+        number <= every || number.isMultiple(of: every)
+    }
+
+    nonisolated static func outcome(readAny: Bool, isComplete: Bool) -> String {
+        !readAny ? "no days could be read" : isComplete ? "complete" : "stopped early"
     }
 
     /// The day from which the history is already known. Nil when the saved history couldn't be read.
@@ -463,6 +471,12 @@ final class AccountHistory {
         let headed = page(in: ["itemSectionRenderer": ["header": header]], after: nil, today: today)
         let unheaded = page(in: ["itemSectionRenderer": [String: Any]()], after: headed.day, today: today)
         assert(headed.day == today.addingTimeInterval(-86_400) && unheaded.day == headed.day)
+
+        assert((1...10).allSatisfy { savesAfter(page: $0, every: 10) })
+        assert(!savesAfter(page: 11, every: 10) && savesAfter(page: 20, every: 10))
+        assert(outcome(readAny: false, isComplete: false) == "no days could be read")
+        assert(outcome(readAny: true, isComplete: true) == "complete")
+        assert(outcome(readAny: true, isComplete: false) == "stopped early")
     }
     #endif
 }
