@@ -109,6 +109,47 @@ int copy_out(std::string const &text, char *out, int out_len) {
     return static_cast<int>(text.size());
 }
 
+// Once finished, the kept files, as full paths.
+void append_kept_files(std::string &json, lt::torrent_handle const &handle, lt::torrent_status const &status) {
+    json += ",\"files\":[";
+    if (status.is_finished && status.has_metadata) {
+        auto info = handle.torrent_file();
+        auto priorities = handle.get_file_priorities();
+        bool first_file = true;
+        for (auto index : info->files().file_range()) {
+            auto position = static_cast<size_t>(static_cast<int>(index));
+            if (position >= priorities.size() || priorities[position] == lt::dont_download) continue;
+            if (!first_file) json += ',';
+            first_file = false;
+            append_json_string(json, info->files().file_path(index, status.save_path));
+        }
+    }
+    json += "]";
+}
+
+// One torrent's object, without the comma before it.
+void append_torrent(std::string &json, lt::torrent_handle const &handle, lt::torrent_status const &status) {
+    const char *state = !status.has_metadata ? "metadata"
+                      : status.errc ? "error"
+                      : status.is_finished ? "finished"
+                      : "downloading";
+    double progress = status.total_wanted > 0
+        ? static_cast<double>(status.total_wanted_done) / static_cast<double>(status.total_wanted) : 0;
+    json += "{\"id\":";
+    append_json_string(json, id_of(handle));
+    json += ",\"state\":\"";
+    json += state;
+    json += "\",\"name\":";
+    append_json_string(json, status.name);
+    json += ",\"error\":";
+    append_json_string(json, status.errc ? status.errc.message() : "");
+    json += ",\"progress\":" + std::to_string(progress);
+    json += ",\"rate\":" + std::to_string(status.download_payload_rate);
+    json += ",\"peers\":" + std::to_string(status.num_peers);
+    append_kept_files(json, handle, status);
+    json += "}";
+}
+
 } // namespace
 
 extern "C" {
@@ -191,40 +232,9 @@ int wp_status(wp_session *session, char *out, int out_len) {
         }
         for (auto const &handle : session->session.get_torrents()) {
             auto status = handle.status(lt::torrent_handle::query_name | lt::torrent_handle::query_save_path);
-            const char *state = !status.has_metadata ? "metadata"
-                              : status.errc ? "error"
-                              : status.is_finished ? "finished"
-                              : "downloading";
-            double progress = status.total_wanted > 0
-                ? static_cast<double>(status.total_wanted_done) / static_cast<double>(status.total_wanted) : 0;
             if (!first) json += ',';
             first = false;
-            json += "{\"id\":";
-            append_json_string(json, id_of(handle));
-            json += ",\"state\":\"";
-            json += state;
-            json += "\",\"name\":";
-            append_json_string(json, status.name);
-            json += ",\"error\":";
-            append_json_string(json, status.errc ? status.errc.message() : "");
-            json += ",\"progress\":" + std::to_string(progress);
-            json += ",\"rate\":" + std::to_string(status.download_payload_rate);
-            json += ",\"peers\":" + std::to_string(status.num_peers);
-            // Once finished, the kept files, as full paths.
-            json += ",\"files\":[";
-            if (status.is_finished && status.has_metadata) {
-                auto info = handle.torrent_file();
-                auto priorities = handle.get_file_priorities();
-                bool first_file = true;
-                for (auto index : info->files().file_range()) {
-                    auto position = static_cast<size_t>(static_cast<int>(index));
-                    if (position >= priorities.size() || priorities[position] == lt::dont_download) continue;
-                    if (!first_file) json += ',';
-                    first_file = false;
-                    append_json_string(json, info->files().file_path(index, status.save_path));
-                }
-            }
-            json += "]}";
+            append_torrent(json, handle, status);
         }
         json += "]";
         return copy_out(json, out, out_len);
