@@ -170,14 +170,24 @@ struct RecapSections: View {
         } header: {
             Text("Woof Recap")
         } footer: {
-            if isIncognito {
-                Text("Turn off Incognito to see your recaps.")
-            } else if !tracksWatchHistory {
-                Text("Turn on Track Watch History in Settings › Privacy to see your recaps.")
-            }
+            privacyFooter
         }
         .disabled(isIncognito || !tracksWatchHistory)
 
+        badgesSection
+    }
+
+    @ViewBuilder
+    private var privacyFooter: some View {
+        if isIncognito {
+            Text("Turn off Incognito to see your recaps.")
+        } else if !tracksWatchHistory {
+            Text("Turn on Track Watch History in Settings › Privacy to see your recaps.")
+        }
+    }
+
+    @ViewBuilder
+    private var badgesSection: some View {
         if !shelf.badges.isEmpty {
             Section {
                 LazyVGrid(columns: Self.columns, spacing: 18) {

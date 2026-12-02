@@ -249,48 +249,9 @@ struct SyncSettingsView: View {
 
     var body: some View {
         List {
-            Section {
-                if let code = sync.code {
-                    Text(code)
-                        .font(.title3.monospaced().weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Layout.chipSpacing)
-                        .accessibilityLabel(SyncAccount.spoken(code))
-                    Button("Save Code", systemImage: "square.and.arrow.up") { isSaving = true }
-                    Button(isCopied ? "Copied" : "Copy Code", systemImage: isCopied ? "checkmark" : "doc.on.doc") {
-                        UIPasteboard.general.string = code
-                        isCopied = true
-                    }
-                    if sync.isLost { workingButton("Make a New Code", .making) { confirmsNew = true } }
-                } else {
-                    workingButton("Make a Code", .making) { asksForCode = true }
-                }
-                if let makeError { errorRow(makeError) }
-            } header: {
-                Text("Your Sync Code")
-            } footer: {
-                Text(sync.isLost
-                    ? "Woof Cloud doesn’t know this code any more. Your recap history is still on this iPhone. Make a new code to sync it again, then enter that code on your other devices."
-                    : "One code works in every Woof app. Anyone who has this code can open your synced data, and if you lose it, nobody can get it back for you. Woof Cloud deletes a code that no Woof app has used for 6 months.")
-            }
+            codeSection
             if sync.code != nil { status }
-            Section {
-                TextField("XXXX-XXXX-XXXX-XXXX", text: $entry)
-                    .font(.body.monospaced())
-                    .syncCodeKeyboard()
-                    .focused($isEntering)
-                    .onSubmit(checkEntry)
-                    .accessibilityLabel("Sync code")
-                workingButton("Use This Code", .checking, action: checkEntry)
-                    .disabled(entry.isEmpty)
-                if let entryError { errorRow(entryError) }
-            } header: {
-                Text(sync.code == nil ? "Already Have a Code?" : "Use Another Code")
-            } footer: {
-                Text("If another Woof app has a different code, use one of them in both. To find it in Woof Music, open Settings, tap your account, then Settings Sync.")
-            }
+            entrySection
         }
         .navigationTitle("Recap Sync")
         .navigationBarTitleDisplayMode(.inline)
@@ -307,6 +268,55 @@ struct SyncSettingsView: View {
             Button("Replace Code", role: .destructive, action: useEntry)
         } message: {
             Text("Save your current code first. WoofPlay won’t keep it, and nobody can get it back for you.")
+        }
+    }
+
+    @ViewBuilder
+    private var codeSection: some View {
+        Section {
+            if let code = sync.code {
+                Text(code)
+                    .font(.title3.monospaced().weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Layout.chipSpacing)
+                    .accessibilityLabel(SyncAccount.spoken(code))
+                Button("Save Code", systemImage: "square.and.arrow.up") { isSaving = true }
+                Button(isCopied ? "Copied" : "Copy Code", systemImage: isCopied ? "checkmark" : "doc.on.doc") {
+                    UIPasteboard.general.string = code
+                    isCopied = true
+                }
+                if sync.isLost { workingButton("Make a New Code", .making) { confirmsNew = true } }
+            } else {
+                workingButton("Make a Code", .making) { asksForCode = true }
+            }
+            if let makeError { errorRow(makeError) }
+        } header: {
+            Text("Your Sync Code")
+        } footer: {
+            Text(sync.isLost
+                ? "Woof Cloud doesn’t know this code any more. Your recap history is still on this iPhone. Make a new code to sync it again, then enter that code on your other devices."
+                : "One code works in every Woof app. Anyone who has this code can open your synced data, and if you lose it, nobody can get it back for you. Woof Cloud deletes a code that no Woof app has used for 6 months.")
+        }
+    }
+
+    @ViewBuilder
+    private var entrySection: some View {
+        Section {
+            TextField("XXXX-XXXX-XXXX-XXXX", text: $entry)
+                .font(.body.monospaced())
+                .syncCodeKeyboard()
+                .focused($isEntering)
+                .onSubmit(checkEntry)
+                .accessibilityLabel("Sync code")
+            workingButton("Use This Code", .checking, action: checkEntry)
+                .disabled(entry.isEmpty)
+            if let entryError { errorRow(entryError) }
+        } header: {
+            Text(sync.code == nil ? "Already Have a Code?" : "Use Another Code")
+        } footer: {
+            Text("If another Woof app has a different code, use one of them in both. To find it in Woof Music, open Settings, tap your account, then Settings Sync.")
         }
     }
 
