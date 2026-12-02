@@ -70,30 +70,7 @@ struct PlayerControls: View {
     }
 
     var body: some View {
-        ZStack {
-            touchSurface
-
-            // Under the controls, as on YouTube, so the cards never cover a button.
-            if !showsControls && panel == nil && !router.endScreen.isEmpty {
-                EndScreenOverlay(clock: player.clock, elements: router.endScreen, aspect: player.videoAspect, fills: isFullscreen && fillsScreen)
-                    .transition(.opacity)
-            }
-            if isStarting || showsSpinner {
-                ProgressView().tint(.white).controlSize(.large).allowsHitTesting(false)
-            }
-            if showsControls {
-                controls
-                    .transition(.opacity)
-                    .onDisappear { isScrubbing = false }
-            }
-            // Read with the size class, so it goes in the same frame the player leaves full screen.
-            if let panel, isFullscreen {
-                panelCard(panel)
-            }
-            if let seekHint {
-                hintLabel(seekHint)
-            }
-        }
+        ZStack { layers }
         .environment(\.colorScheme, .dark)
         .buttonStyle(PlayerPressStyle())
         .labelStyle(PlayerGlyphLabelStyle())
@@ -112,13 +89,42 @@ struct PlayerControls: View {
         .accessibilityAction(named: "Up Next") { if isFullscreen { setPanel(.upNext) } }
         .onAppear(perform: scheduleHide)
         .onChange(of: player.isPaused) { scheduleHide() }
-        .task(id: isLoading) {
-            guard isLoading else {
-                showsSpinner = false
-                return
-            }
-            try? await Task.sleep(for: Self.spinnerDelay)
-            if !Task.isCancelled { showsSpinner = true }
+        .task(id: isLoading) { await updateSpinner() }
+    }
+
+    /// The spinner waits a moment, so a short stall doesn't flash it.
+    private func updateSpinner() async {
+        guard isLoading else {
+            showsSpinner = false
+            return
+        }
+        try? await Task.sleep(for: Self.spinnerDelay)
+        if !Task.isCancelled { showsSpinner = true }
+    }
+
+    @ViewBuilder
+    private var layers: some View {
+        touchSurface
+
+        // Under the controls, as on YouTube, so the cards never cover a button.
+        if !showsControls && panel == nil && !router.endScreen.isEmpty {
+            EndScreenOverlay(clock: player.clock, elements: router.endScreen, aspect: player.videoAspect, fills: isFullscreen && fillsScreen)
+                .transition(.opacity)
+        }
+        if isStarting || showsSpinner {
+            ProgressView().tint(.white).controlSize(.large).allowsHitTesting(false)
+        }
+        if showsControls {
+            controls
+                .transition(.opacity)
+                .onDisappear { isScrubbing = false }
+        }
+        // Read with the size class, so it goes in the same frame the player leaves full screen.
+        if let panel, isFullscreen {
+            panelCard(panel)
+        }
+        if let seekHint {
+            hintLabel(seekHint)
         }
     }
 
@@ -440,15 +446,7 @@ private struct UpNextPanel: View {
             } else {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: Layout.rowSpacing) {
-                        if let next = playlist.first {
-                            playlistButton(next)
-                            if playlist.count > 1 {
-                                playlistToggle
-                                if showsPlaylist {
-                                    ForEach(playlist.dropFirst(), id: \.videoId) { playlistButton($0) }
-                                }
-                            }
-                        }
+                        playlistCards
                         if !playlist.isEmpty && !videos.isEmpty { suggestionsLabel }
                         ForEach(videos, id: \.videoId) { video in
                             Button {
@@ -471,6 +469,20 @@ private struct UpNextPanel: View {
                 .takesBackMarkRoom()
                 .padding(.top, Layout.chipSpacing)
                 .padding(.bottom, 16)
+            }
+        }
+    }
+
+    /// The playlist's next video, and the rest of it once opened.
+    @ViewBuilder
+    private var playlistCards: some View {
+        if let next = playlist.first {
+            playlistButton(next)
+            if playlist.count > 1 {
+                playlistToggle
+                if showsPlaylist {
+                    ForEach(playlist.dropFirst(), id: \.videoId) { playlistButton($0) }
+                }
             }
         }
     }
