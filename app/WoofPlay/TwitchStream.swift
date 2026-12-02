@@ -62,13 +62,7 @@ struct TwitchAdFilter {
         var known: [String: Int] = [:]
         var emittedMap: String?
         for (index, segment) in kept.enumerated() {
-            let number: Int
-            if let old = numbers[segment.uri] {
-                number = old
-            } else {
-                number = nextNumber
-                nextNumber += 1
-            }
+            let number = self.number(for: segment.uri)
             known[segment.uri] = number
             if index == 0 { lines.append("#EXT-X-MEDIA-SEQUENCE:\(number)") }
             if let map = segment.map { liveMap = map }
@@ -82,6 +76,13 @@ struct TwitchAdFilter {
         if kept.isEmpty { lines.append("#EXT-X-MEDIA-SEQUENCE:\(nextNumber)") }
         if parsed.isFinished { lines.append("#EXT-X-ENDLIST") }
         return Result(playlist: lines.joined(separator: "\n") + "\n", segments: kept.count, isAd: parsed.newestIsAd, adEnds: parsed.newestIsAd ? parsed.adEnds : nil)
+    }
+
+    /// A segment seen before keeps its number, and a new one takes the next.
+    private mutating func number(for uri: String) -> Int {
+        if let old = numbers[uri] { return old }
+        nextNumber += 1
+        return nextNumber - 1
     }
 
     private static func date(_ text: String) -> Date? {
