@@ -447,42 +447,54 @@ private struct VoteButtons: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button {
-                likeTaps += 1
-                rate(isLiked ? "INDIFFERENT" : "LIKE")
-            } label: {
-                vote(icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                     count: votes.map { $0.likes + (isLiked ? 1 : 0) }, isActive: isLiked)
-                    .glyphMotion(isLiked ? .like(emojis: []) : .deflate, trigger: likeTaps)
-            }
-            .accessibilityLabel("Like")
-            .accessibilityValue(votes.map { "\($0.likes.compactText)" } ?? "")
-            .accessibilityAddTraits(isLiked ? .isSelected : [])
+            likeButton
             Divider().frame(height: 14)
-            Button {
-                dislikeTaps += 1
-                rate(isDisliked ? "INDIFFERENT" : "DISLIKE")
-            } label: {
-                vote(icon: isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                     count: votes.map { $0.dislikes + (isDisliked ? 1 : 0) }, isActive: isDisliked)
-                    .glyphMotion(isDisliked ? .dislike : .rise, trigger: dislikeTaps)
-            }
-            .accessibilityLabel("Dislike")
-            .accessibilityValue(votes.map { "\($0.dislikes.compactText)" } ?? "")
-            .accessibilityAddTraits(isDisliked ? .isSelected : [])
+            dislikeButton
         }
         // The player's like capsule, smaller.
         .glassEffect(.regular.interactive(), in: .capsule)
         .sensoryFeedback(.impact(weight: .light), trigger: status)
-        .task(id: videoId) {
-            status = CardRatings.statuses[videoId] ?? "INDIFFERENT"
-            guard showsCounts else { return }
-            votes = DislikeCounts.cached(videoId: videoId)
-            guard votes == nil else { return }
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            votes = await DislikeCounts.votes(videoId: videoId)
+        .task(id: videoId) { await loadVotes() }
+    }
+
+    private func loadVotes() async {
+        status = CardRatings.statuses[videoId] ?? "INDIFFERENT"
+        guard showsCounts else { return }
+        votes = DislikeCounts.cached(videoId: videoId)
+        guard votes == nil else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        votes = await DislikeCounts.votes(videoId: videoId)
+    }
+
+    @ViewBuilder
+    private var likeButton: some View {
+        Button {
+            likeTaps += 1
+            rate(isLiked ? "INDIFFERENT" : "LIKE")
+        } label: {
+            vote(icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
+                 count: votes.map { $0.likes + (isLiked ? 1 : 0) }, isActive: isLiked)
+                .glyphMotion(isLiked ? .like(emojis: []) : .deflate, trigger: likeTaps)
         }
+        .accessibilityLabel("Like")
+        .accessibilityValue(votes.map { "\($0.likes.compactText)" } ?? "")
+        .accessibilityAddTraits(isLiked ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var dislikeButton: some View {
+        Button {
+            dislikeTaps += 1
+            rate(isDisliked ? "INDIFFERENT" : "DISLIKE")
+        } label: {
+            vote(icon: isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
+                 count: votes.map { $0.dislikes + (isDisliked ? 1 : 0) }, isActive: isDisliked)
+                .glyphMotion(isDisliked ? .dislike : .rise, trigger: dislikeTaps)
+        }
+        .accessibilityLabel("Dislike")
+        .accessibilityValue(votes.map { "\($0.dislikes.compactText)" } ?? "")
+        .accessibilityAddTraits(isDisliked ? .isSelected : [])
     }
 
     private func vote(icon: String, count: Int?, isActive: Bool) -> some View {

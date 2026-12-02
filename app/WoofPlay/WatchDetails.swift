@@ -568,32 +568,37 @@ struct FollowButton: View {
             taps += 1
             action()
         } label: {
-            if isLarge {
-                Label(isFollowing ? "Following" : "Follow", systemImage: isFollowing ? "person.fill.checkmark" : "person.badge.plus")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .foregroundStyle(isFollowing ? Color.primary : Color.white)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .glassEffect(Glass.regular.tint(isFollowing ? nil : settings.accentColor).interactive(), in: .capsule)
-                    .contentShape(.capsule)
-            } else {
-                Text(isFollowing ? "Following" : "Follow")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isFollowing ? Color.primary : Color.white)
-                    .contentTransition(.interpolate)
-                    .padding(.horizontal, Layout.screenPadding)
-                    .frame(height: 38)
-                    .glassEffect(Glass.regular.tint(isFollowing ? nil : settings.accentColor).interactive(), in: .capsule)
-                    .contentShape(.capsule)
-            }
+            buttonLabel
         }
         .buttonStyle(GlassPressStyle())
         .glyphMotion(isFollowing ? .subscribed : .unsubscribed, trigger: taps)
         .animation(reduceMotion ? nil : .snappy, value: isFollowing)
         .accessibilityLabel(isFollowing ? "Unfollow" : "Follow")
         .sensoryFeedback(.selection, trigger: isFollowing)
+    }
+
+    @ViewBuilder
+    private var buttonLabel: some View {
+        if isLarge {
+            Label(isFollowing ? "Following" : "Follow", systemImage: isFollowing ? "person.fill.checkmark" : "person.badge.plus")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .foregroundStyle(isFollowing ? Color.primary : Color.white)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .glassEffect(Glass.regular.tint(isFollowing ? nil : settings.accentColor).interactive(), in: .capsule)
+                .contentShape(.capsule)
+        } else {
+            Text(isFollowing ? "Following" : "Follow")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(isFollowing ? Color.primary : Color.white)
+                .contentTransition(.interpolate)
+                .padding(.horizontal, Layout.screenPadding)
+                .frame(height: 38)
+                .glassEffect(Glass.regular.tint(isFollowing ? nil : settings.accentColor).interactive(), in: .capsule)
+                .contentShape(.capsule)
+        }
     }
 }
 
