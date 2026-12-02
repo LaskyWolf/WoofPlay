@@ -113,21 +113,31 @@ final class SignalCatchGame {
         pupX += (targetX - pupX) * min(1, dt * (stun > 0 ? 4 : 14))
         meter += (min(1, Double(score) / Double(Self.goal)) - meter) * min(1, dt * 10)
         stun = max(0, stun - dt)
+        updateRun(dt)
+        switch state {
+        case .play:
+            updatePlay(dt)
+        case .win, .lose:
+            updateEnding(dt)
+        case .idle:
+            break
+        }
+        updateEffects(dt)
+    }
+
+    /// The pup runs while it chases the finger, and while it settles after a loss.
+    private func updateRun(_ dt: Double) {
         let isChasing = state == .play && abs(targetX - pupX) > 2
         if isChasing { facing = targetX > pupX ? 1 : -1 }
         let isSettling = state == .lose && ending < Self.settleTime
         let newRun = isChasing || isSettling ? 1.0 : 0.0
         run += (newRun - run) * min(1, dt * 14)
-        switch state {
-        case .play:
-            updatePlay(dt)
-        case .win, .lose:
-            ending += dt
-            if !showsResult, ending > (state == .win ? Self.winTime : Self.loseTime) { showsResult = true }
-        case .idle:
-            break
-        }
-        updateEffects(dt)
+    }
+
+    /// The result card shows once the win or loss has played out.
+    private func updateEnding(_ dt: Double) {
+        ending += dt
+        if !showsResult, ending > (state == .win ? Self.winTime : Self.loseTime) { showsResult = true }
     }
 
     /// The clock runs, signals fall, and the pup catches the ones it's under.

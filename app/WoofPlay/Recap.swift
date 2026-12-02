@@ -338,15 +338,24 @@ final class AccountHistory {
                 break
             }
             body = ["continuation": next]
-            if Self.savesAfter(page: number, every: Self.pagesPerSave) {
-                guard await save(unsaved, completeOn: nil, in: storage) else { return false }
-                unsaved = []
-                if !Task.isCancelled { reached = oldest }
-            }
+            guard await saveMidway(&unsaved, page: number, reached: oldest, in: storage) else { return false }
         }
         let isSaved = await save(unsaved, completeOn: isComplete ? WatchLog.milliseconds(today) : nil, in: storage)
-        FileLog.shared.append("recap", "INFO", "YouTube history: \(total) videos, \(Self.outcome(readAny: day != nil, isComplete: isComplete))")
+        logRead(total: total, readAny: day != nil, isComplete: isComplete)
         return isComplete && isSaved
+    }
+
+    /// Saves what was read so far, on the pages `savesAfter` picks. False when saving failed.
+    private func saveMidway(_ unsaved: inout [Watch], page number: Int, reached oldest: Date, in storage: String) async -> Bool {
+        guard Self.savesAfter(page: number, every: Self.pagesPerSave) else { return true }
+        guard await save(unsaved, completeOn: nil, in: storage) else { return false }
+        unsaved = []
+        if !Task.isCancelled { reached = oldest }
+        return true
+    }
+
+    private func logRead(total: Int, readAny: Bool, isComplete: Bool) {
+        FileLog.shared.append("recap", "INFO", "YouTube history: \(total) videos, \(Self.outcome(readAny: readAny, isComplete: isComplete))")
     }
 
     /// Each of the first `every` pages, then every `every` pages.
@@ -457,13 +466,21 @@ final class AccountHistory {
     nonisolated static func selfCheck() {
         // A Thursday: 3 October 2024.
         let today = Date(timeIntervalSince1970: 19_999 * 86_400)
+        checkDayTitles(today: today)
+        checkPages(today: today)
+        checkSaving()
+    }
+
+    nonisolated private static func checkDayTitles(today: Date) {
         func back(_ title: String) -> Double? { day(title, today: today).map { today.timeIntervalSince($0) / 86_400 } }
         assert(back("Today") == 0 && back("Yesterday") == 1)
         assert(back("Monday") == 3 && back("Thursday") == 7)
         assert(back("Oct 1") == 2 && back("Oct 4") == 365 && back("Oct 3, 2023") == 366)
         assert(back("1 Oct") == 2 && back("3 Oct 2023") == 366)
         assert(back("Watch history") == nil)
+    }
 
+    nonisolated private static func checkPages(today: Date) {
         let header: [String: Any] = ["itemSectionHeaderRenderer": ["title": ["runs": [["text": "Yesterday"]]]]]
         var sections: [[String: Any]] = []
         collect(["contents": [["itemSectionRenderer": ["header": header, "contents": [Any]()]]]], into: &sections)
@@ -471,7 +488,9 @@ final class AccountHistory {
         let headed = page(in: ["itemSectionRenderer": ["header": header]], after: nil, today: today)
         let unheaded = page(in: ["itemSectionRenderer": [String: Any]()], after: headed.day, today: today)
         assert(headed.day == today.addingTimeInterval(-86_400) && unheaded.day == headed.day)
+    }
 
+    nonisolated private static func checkSaving() {
         assert((1...10).allSatisfy { savesAfter(page: $0, every: 10) })
         assert(!savesAfter(page: 11, every: 10) && savesAfter(page: 20, every: 10))
         assert(outcome(readAny: false, isComplete: false) == "no days could be read")
