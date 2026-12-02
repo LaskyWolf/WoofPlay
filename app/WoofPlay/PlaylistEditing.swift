@@ -177,7 +177,14 @@ struct VideoSelectionMenu: View {
     @ViewBuilder
     private func actions(for videos: [YouTubeVideo]) -> some View {
         // The player's queue has no Shorts.
-        let playable = videos.filter { !$0.isShort }
+        playSections(videos.filter { !$0.isShort })
+        likeSection(videos)
+        downloadSection(videos)
+        removeSection(videos)
+    }
+
+    @ViewBuilder
+    private func playSections(_ playable: [YouTubeVideo]) -> some View {
         if !playable.isEmpty {
             Section {
                 Button("Play", systemImage: "play.fill") {
@@ -200,7 +207,9 @@ struct VideoSelectionMenu: View {
                 }
             }
         }
+    }
 
+    private func likeSection(_ videos: [YouTubeVideo]) -> some View {
         Section {
             if isLiked {
                 Button("Unlike", systemImage: "hand.thumbsup.slash") {
@@ -217,7 +226,10 @@ struct VideoSelectionMenu: View {
             }
             Button("Add to Playlist…", systemImage: "text.badge.plus") { showsPlaylists = true }
         }
+    }
 
+    @ViewBuilder
+    private func downloadSection(_ videos: [YouTubeVideo]) -> some View {
         let store = DownloadStore.shared
         let toDownload = videos.filter { !store.isDownloaded($0.videoId) && !store.isQueued($0.videoId) }
         if !toDownload.isEmpty {
@@ -228,7 +240,10 @@ struct VideoSelectionMenu: View {
                 }
             }
         }
+    }
 
+    @ViewBuilder
+    private func removeSection(_ videos: [YouTubeVideo]) -> some View {
         let hasDownloads = !Self.downloads(of: videos).isEmpty
         if onRemove != nil || hasDownloads {
             Section {
