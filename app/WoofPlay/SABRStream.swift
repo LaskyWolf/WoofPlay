@@ -57,44 +57,52 @@ struct SABRTrack: Sendable {
     /// Reads the sidx box: a list of segments, each with its size and length in the file's timescale.
     init?(format: SABRFormat, initSegment: Data) {
         let bytes = [UInt8](initSegment)
-        func number(_ at: Int, _ size: Int) -> Int {
-            bytes[at..<at + size].reduce(0) { $0 << 8 | Int($1) }
-        }
         var box = 0
         while box + 8 <= bytes.count {
-            var size = number(box, 4)
-            if size == 1, box + 16 <= bytes.count { size = number(box + 8, 8) }
+            var size = Self.number(bytes, box, 4)
+            if size == 1, box + 16 <= bytes.count { size = Self.number(bytes, box + 8, 8) }
             guard size >= 8 else { return nil }
             if String(decoding: bytes[box + 4..<box + 8], as: UTF8.self) == "sidx" {
-                let version = bytes[box + 8]
-                var at = box + 16
-                guard at + 4 <= bytes.count else { return nil }
-                let timescale = number(at, 4)
-                at += 4
-                let wide = version == 0 ? 4 : 8
-                guard timescale > 0, at + wide * 2 + 4 <= bytes.count else { return nil }
-                var time = number(at, wide)
-                at += wide * 2 + 2
-                let count = number(at, 2)
-                at += 2
-                guard at + count * 12 <= bytes.count, count > 0 else { return nil }
-                var starts: [Int] = []
-                var durations: [Int] = []
-                for _ in 0..<count {
-                    let duration = number(at + 4, 4)
-                    starts.append(time * 1000 / timescale)
-                    durations.append(duration * 1000 / timescale)
-                    time += duration
-                    at += 12
-                }
+                guard let segments = Self.segments(in: bytes, sidx: box) else { return nil }
                 self.format = format
-                self.starts = starts
-                self.durations = durations
+                self.starts = segments.starts
+                self.durations = segments.durations
                 return
             }
             box += size
         }
         return nil
+    }
+
+    /// A big-endian number of `size` bytes at `at`.
+    private static func number(_ bytes: [UInt8], _ at: Int, _ size: Int) -> Int {
+        bytes[at..<at + size].reduce(0) { $0 << 8 | Int($1) }
+    }
+
+    /// Each segment's start and length in milliseconds, from the sidx box at `box`.
+    private static func segments(in bytes: [UInt8], sidx box: Int) -> (starts: [Int], durations: [Int])? {
+        let version = bytes[box + 8]
+        var at = box + 16
+        guard at + 4 <= bytes.count else { return nil }
+        let timescale = number(bytes, at, 4)
+        at += 4
+        let wide = version == 0 ? 4 : 8
+        guard timescale > 0, at + wide * 2 + 4 <= bytes.count else { return nil }
+        var time = number(bytes, at, wide)
+        at += wide * 2 + 2
+        let count = number(bytes, at, 2)
+        at += 2
+        guard at + count * 12 <= bytes.count, count > 0 else { return nil }
+        var starts: [Int] = []
+        var durations: [Int] = []
+        for _ in 0..<count {
+            let duration = number(bytes, at + 4, 4)
+            starts.append(time * 1000 / timescale)
+            durations.append(duration * 1000 / timescale)
+            time += duration
+            at += 12
+        }
+        return (starts, durations)
     }
 
     var durationMs: Int { (starts.last ?? 0) + (durations.last ?? 0) }
@@ -200,6 +208,11 @@ actor SABRSession {
 
     private func fetch(_ format: SABRFormat, from timeMs: Int) async throws {
         let other = format.itag == video.itag ? audio : video
+        try await read(UMP.parts(post(requestBody(other: other, from: timeMs))))
+    }
+
+    /// What this player has and wants: `other` is the track whose segments it asks for alongside.
+    private func requestBody(other: SABRFormat, from timeMs: Int) -> Data {
         var body = SABRWriter()
         body.message(1) { state in
             state.int(21, video.height)
@@ -226,32 +239,38 @@ actor SABRSession {
         body.bytes(5, ustreamerConfig)
         body.message(16) { audio.writeId(&$0) }
         body.message(17) { video.writeId(&$0) }
-        body.message(19) { context in
-            context.message(1) { client in
-                client.string(1, language)
-                client.int(16, YouTubeClientNumber.web)
-                client.string(17, YouTubeClient.web.clientVersion)
-                client.string(18, YouTubeClient.web.osName)
-                client.string(19, YouTubeClient.web.osVersion)
-            }
-            context.bytes(2, poToken)
-            context.bytes(3, cookie)
-            for type in sentContexts.sorted() {
-                context.message(5) { pair in
-                    pair.int(1, type)
-                    pair.bytes(2, contexts[type])
-                }
-            }
-            for type in contexts.keys.sorted() where !sentContexts.contains(type) {
-                context.int(6, type)
+        body.message(19) { writeContext(&$0) }
+        return body.data
+    }
+
+    /// The client, the tokens, and which saved contexts are sent or only named.
+    private func writeContext(_ context: inout SABRWriter) {
+        context.message(1) { client in
+            client.string(1, language)
+            client.int(16, YouTubeClientNumber.web)
+            client.string(17, YouTubeClient.web.clientVersion)
+            client.string(18, YouTubeClient.web.osName)
+            client.string(19, YouTubeClient.web.osVersion)
+        }
+        context.bytes(2, poToken)
+        context.bytes(3, cookie)
+        for type in sentContexts.sorted() {
+            context.message(5) { pair in
+                pair.int(1, type)
+                pair.bytes(2, contexts[type])
             }
         }
+        for type in contexts.keys.sorted() where !sentContexts.contains(type) {
+            context.int(6, type)
+        }
+    }
 
+    private func post(_ body: Data) async throws -> Data {
         requestNumber += 1
         guard let address = URL(string: url + "&rn=\(requestNumber)") else { throw SABRError("Bad SABR address") }
         var request = URLRequest(url: address)
         request.httpMethod = "POST"
-        request.httpBody = body.data
+        request.httpBody = body
         request.setValue("application/x-protobuf", forHTTPHeaderField: "Content-Type")
         request.setValue("application/vnd.yt-ump", forHTTPHeaderField: "Accept")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -259,7 +278,7 @@ actor SABRSession {
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw SABRError("SABR answered HTTP \(status)") }
-        try await read(UMP.parts(data))
+        return data
     }
 
     private struct Pending {
@@ -286,12 +305,7 @@ actor SABRSession {
             case 22: // MEDIA_END
                 guard let id = UMP.varint([UInt8](part.payload.prefix(5)), at: 0),
                       let segment = pending.removeValue(forKey: id.value) else { continue }
-                if let length = segment.length, length != segment.data.count { continue }
-                if segment.isInit {
-                    inits[segment.itag] = segment.data
-                } else {
-                    keep(segment.data, as: Self.key(segment.itag, segment.sequence))
-                }
+                finish(segment)
             case 35: // NEXT_REQUEST_POLICY
                 guard let policy = SABRMessage(part.payload) else { continue }
                 cookie = policy.data(7) ?? cookie
@@ -304,23 +318,46 @@ actor SABRSession {
             case 46: // RELOAD_PLAYER_RESPONSE
                 throw SABRError("YouTube asked to load the video again")
             case 57: // SABR_CONTEXT_UPDATE
-                guard let update = SABRMessage(part.payload), let type = update.int(1), let value = update.data(3) else { continue }
-                if update.int(5) != 2 || contexts[type] == nil { contexts[type] = value }
-                if update.bool(4) { sentContexts.insert(type) }
+                applyContextUpdate(part.payload)
             case 58: // STREAM_PROTECTION_STATUS
                 protection = SABRMessage(part.payload)?.int(1) ?? 1
             case 59: // SABR_CONTEXT_SENDING_POLICY
-                guard let policy = SABRMessage(part.payload) else { continue }
-                sentContexts.formUnion(policy.ints(1))
-                sentContexts.subtract(policy.ints(2))
-                for type in policy.ints(3) {
-                    contexts[type] = nil
-                    sentContexts.remove(type)
-                }
+                applySendingPolicy(part.payload)
             default:
                 break
             }
         }
+        try await obey(protection: protection, backoff: backoff)
+    }
+
+    /// Keeps a whole segment. One shorter than its header said is dropped.
+    private func finish(_ segment: Pending) {
+        if let length = segment.length, length != segment.data.count { return }
+        if segment.isInit {
+            inits[segment.itag] = segment.data
+        } else {
+            keep(segment.data, as: Self.key(segment.itag, segment.sequence))
+        }
+    }
+
+    private func applyContextUpdate(_ payload: Data) {
+        guard let update = SABRMessage(payload), let type = update.int(1), let value = update.data(3) else { return }
+        if update.int(5) != 2 || contexts[type] == nil { contexts[type] = value }
+        if update.bool(4) { sentContexts.insert(type) }
+    }
+
+    private func applySendingPolicy(_ payload: Data) {
+        guard let policy = SABRMessage(payload) else { return }
+        sentContexts.formUnion(policy.ints(1))
+        sentContexts.subtract(policy.ints(2))
+        for type in policy.ints(3) {
+            contexts[type] = nil
+            sentContexts.remove(type)
+        }
+    }
+
+    /// A refused PO token switches to the account's one. A backoff waits before the next request.
+    private func obey(protection: Int, backoff: Int) async throws {
         if protection == 3 {
             guard let otherToken else { throw SABRError("YouTube refused the PO token") }
             self.otherToken = nil
