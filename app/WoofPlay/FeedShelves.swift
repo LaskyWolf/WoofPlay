@@ -492,21 +492,7 @@ struct PostRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.rowSpacing) {
-            Button {
-                if let id = post.channelId { router.openChannel(id) }
-            } label: {
-                HStack(spacing: Layout.rowSpacing) {
-                    Avatar(url: post.authorAvatar, size: Layout.avatarSmall)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(post.author).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if let time = post.time {
-                            Text(time).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(ZoomPressStyle())
+            authorButton
 
             if !post.text.isEmpty {
                 Text(post.text)
@@ -518,72 +504,101 @@ struct PostRow: View {
             if let video = post.video {
                 VideoButton(video: video, isCompact: true)
             }
-            ForEach(post.pollChoices, id: \.title) { choice in
-                let isVoted = shownChoice == choice.title
-                let hasVote = shownChoice != nil
-                Button {
-                    vote(choice)
-                } label: {
-                    HStack {
-                        Text(choice.title).multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                        if isVoted {
-                            Image(systemName: "checkmark").foregroundStyle(.tint)
-                        }
-                        if hasVote, let percent = isVoted ? choice.percentIfSelected : choice.percentIfNotSelected {
-                            Text(percent).foregroundStyle(.secondary).monospacedDigit()
-                        }
-                    }
-                    .font(.subheadline)
-                    .padding(Layout.rowSpacing)
-                    .frame(minHeight: 44)
-                    .background(alignment: .leading) {
-                        if hasVote, let ratio = isVoted ? choice.ratioIfSelected : choice.ratioIfNotSelected {
-                            GeometryReader { geometry in
-                                Rectangle().fill(.tint.opacity(0.25)).frame(width: geometry.size.width * ratio)
-                            }
-                        }
-                    }
-                    .background(Color(.secondarySystemFill))
-                    .clipShape(.rect(cornerRadius: Layout.tileRadius))
-                    .contentShape(.rect)
-                }
-                .buttonStyle(ZoomPressStyle(scale: 0.98))
-                .sensoryFeedback(.selection, trigger: isVoted)
-                .accessibilityAddTraits(isVoted ? .isSelected : [])
-            }
-            HStack(spacing: Layout.screenPadding) {
-                Button {
-                    let wasLiked = showsLiked
-                    perform(wasLiked ? post.unlikeAction : post.likeAction) {
-                        isLiked = !wasLiked
-                    } undo: {
-                        isLiked = wasLiked
-                    }
-                } label: {
-                    Label {
-                        Text(shownLikes)
-                    } icon: {
-                        Image(systemName: showsLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                            .foregroundStyle(showsLiked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                            .glyphMotion(showsLiked ? .pop : .deflate, trigger: showsLiked)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(ZoomPressStyle())
-                .accessibilityLabel("Like")
-                .accessibilityValue(shownLikes)
-                .accessibilityAddTraits(showsLiked ? .isSelected : [])
-                if let comments = post.comments {
-                    Label(comments, systemImage: "bubble.left")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            pollButtons
+            actionBar
         }
         .padding(Layout.rowSpacing)
         .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: Layout.tileRadius))
+    }
+
+    @ViewBuilder
+    private var authorButton: some View {
+        Button {
+            if let id = post.channelId { router.openChannel(id) }
+        } label: {
+            HStack(spacing: Layout.rowSpacing) {
+                Avatar(url: post.authorAvatar, size: Layout.avatarSmall)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(post.author).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if let time = post.time {
+                        Text(time).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(ZoomPressStyle())
+    }
+
+    @ViewBuilder
+    private var pollButtons: some View {
+        ForEach(post.pollChoices, id: \.title) { choice in
+            let isVoted = shownChoice == choice.title
+            let hasVote = shownChoice != nil
+            Button {
+                vote(choice)
+            } label: {
+                HStack {
+                    Text(choice.title).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if isVoted {
+                        Image(systemName: "checkmark").foregroundStyle(.tint)
+                    }
+                    if hasVote, let percent = isVoted ? choice.percentIfSelected : choice.percentIfNotSelected {
+                        Text(percent).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+                .font(.subheadline)
+                .padding(Layout.rowSpacing)
+                .frame(minHeight: 44)
+                .background(alignment: .leading) {
+                    if hasVote, let ratio = isVoted ? choice.ratioIfSelected : choice.ratioIfNotSelected {
+                        GeometryReader { geometry in
+                            Rectangle().fill(.tint.opacity(0.25)).frame(width: geometry.size.width * ratio)
+                        }
+                    }
+                }
+                .background(Color(.secondarySystemFill))
+                .clipShape(.rect(cornerRadius: Layout.tileRadius))
+                .contentShape(.rect)
+            }
+            .buttonStyle(ZoomPressStyle(scale: 0.98))
+            .sensoryFeedback(.selection, trigger: isVoted)
+            .accessibilityAddTraits(isVoted ? .isSelected : [])
+        }
+    }
+
+    @ViewBuilder
+    private var actionBar: some View {
+        HStack(spacing: Layout.screenPadding) {
+            Button {
+                let wasLiked = showsLiked
+                perform(wasLiked ? post.unlikeAction : post.likeAction) {
+                    isLiked = !wasLiked
+                } undo: {
+                    isLiked = wasLiked
+                }
+            } label: {
+                Label {
+                    Text(shownLikes)
+                } icon: {
+                    Image(systemName: showsLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                        .foregroundStyle(showsLiked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .glyphMotion(showsLiked ? .pop : .deflate, trigger: showsLiked)
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(ZoomPressStyle())
+            .accessibilityLabel("Like")
+            .accessibilityValue(shownLikes)
+            .accessibilityAddTraits(showsLiked ? .isSelected : [])
+            if let comments = post.comments {
+                Label(comments, systemImage: "bubble.left")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
 
     @ViewBuilder
