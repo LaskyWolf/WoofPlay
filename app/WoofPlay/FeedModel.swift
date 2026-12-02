@@ -231,13 +231,18 @@ final class FeedModel {
             guard let json = try? await fetch(source) else { return }
             let (page, next) = await offMain { (FeedParser.items(in: json), FeedParser.continuation(in: json)) }
             guard generation == loadGeneration else { return }
-            let known = Set(items.map(\.id))
-            let added = FeedParser.arrangingShorts(isHome ? SeenVideos.removing(from: page) : page, keepsOrder: isPlaylist)
-                .filter { !known.contains($0.id) && shows($0) }
-            items += added
-            nextToken = next
-            if !added.isEmpty { return }
+            if appendPage(page, next: next) { return }
         }
+    }
+
+    /// Adds the rows not on the page yet. False when none were new, so the next page is worth asking for.
+    private func appendPage(_ page: [FeedItem], next: String?) -> Bool {
+        let known = Set(items.map(\.id))
+        let added = FeedParser.arrangingShorts(isHome ? SeenVideos.removing(from: page) : page, keepsOrder: isPlaylist)
+            .filter { !known.contains($0.id) && shows($0) }
+        items += added
+        nextToken = next
+        return !added.isEmpty
     }
 
     /// A filter can leave a page empty, so this looks a little further before giving up.
