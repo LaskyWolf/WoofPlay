@@ -82,6 +82,12 @@ extension View {
     /// Channels and errors. Only the top screen can present them, so the
     /// tabs and the video page each attach these and the tabs stand down while it's open.
     func routerPresentations(_ router: Router, isActive: Bool) -> some View {
+        routerSheets(router, isActive: isActive)
+            .routerAlerts(router, isActive: isActive)
+    }
+
+    /// A channel or a hashtag page.
+    private func routerSheets(_ router: Router, isActive: Bool) -> some View {
         sheet(item: Binding(get: { isActive ? router.channelRoute : nil }, set: { router.channelRoute = $0 })) { route in
             NavigationStack {
                 ChannelView(channelId: route.id)
@@ -104,7 +110,11 @@ extension View {
             }
             .presentationDragIndicator(.visible)
         }
-        .alert("That Didn't Work", isPresented: Binding(get: { isActive && router.actionMessage != nil }, set: { if !$0 { router.actionMessage = nil } })) {
+    }
+
+    /// A failed action, and the torrent link and its notice.
+    private func routerAlerts(_ router: Router, isActive: Bool) -> some View {
+        alert("That Didn't Work", isPresented: Binding(get: { isActive && router.actionMessage != nil }, set: { if !$0 { router.actionMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(router.actionMessage ?? "")
