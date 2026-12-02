@@ -487,8 +487,7 @@ private struct AmbientFrame: View {
         var image = ImageStore.image(for: url)
         if image == nil { image = try? await ImageStore.load(url) }
         guard !Task.isCancelled, let sheet = image?.cgImage else { return }
-        let size = storyboard.frameSize
-        let area = CGRect(x: size.width * CGFloat(spot.column), y: size.height * CGFloat(spot.row), width: size.width, height: size.height)
+        let area = storyboard.area(column: spot.column, row: spot.row)
         guard let cropped = sheet.cropping(to: area) else { return }
         withAnimation(.easeInOut(duration: 1)) { frame = UIImage(cgImage: cropped) }
     }
@@ -1087,12 +1086,6 @@ private struct SleepGlyph: View {
 }
 
 private struct PlayerControls: View {
-    private static let skipSeconds = 10
-    private static let exitFullscreenDistance: CGFloat = 60
-    /// The same distance upward opens Up Next.
-    private static let upNextDistance: CGFloat = 60
-    /// A pinch smaller than this is two fingers resting on the screen.
-    private static let pinchMargin: CGFloat = 0.05
     /// mpv often waits a moment for data with no visible effect, so the spinner waits longer.
     private static let spinnerDelay = Duration.milliseconds(600)
 
@@ -1147,28 +1140,24 @@ private struct PlayerControls: View {
                     scheduleHide()
                 },
                 onDoubleTap: { isLeading in
-                    // A live stream can't skip, but the right side catches up with the stream.
-                    if player.isLiveStream {
-                        guard !isLeading, player.liveDelay >= LiveTag.lagTolerance else { return }
-                        player.goLive()
-                        seekHint = SeekHint(isLeading: false, goesLive: true, seconds: 0)
-                        return
+                    guard let tap = PlayerGesture.doubleTap(isLeading: isLeading, isLive: player.isLiveStream, liveDelay: player.liveDelay, previous: seekHint) else { return }
+                    switch tap.action {
+                    case .goLive: player.goLive()
+                    case .skip(let seconds): player.skip(by: seconds)
                     }
-                    player.skip(by: Double(isLeading ? -Self.skipSeconds : Self.skipSeconds))
-                    let previous = seekHint?.isLeading == isLeading ? seekHint?.seconds ?? 0 : 0
-                    seekHint = SeekHint(isLeading: isLeading, seconds: previous + Self.skipSeconds)
+                    seekHint = tap.hint
                 },
                 onDragEnded: { translation in
-                    if translation.height < -Self.upNextDistance {
-                        setPanel(.upNext)
-                    } else if translation.height > Self.exitFullscreenDistance {
-                        if panel != nil { setPanel(nil) } else { Orientation.setFullscreen(false) }
+                    switch PlayerGesture.dragEnd(height: translation.height, hasPanel: panel != nil) {
+                    case .openUpNext: setPanel(.upNext)
+                    case .closePanel: setPanel(nil)
+                    case .exitFullscreen: Orientation.setFullscreen(false)
+                    case nil: break
                     }
                 },
                 isDragEnabled: isFullscreen,
                 onPinch: { scale in
-                    guard isFullscreen, abs(scale - 1) > Self.pinchMargin else { return }
-                    fillsScreen = scale > 1
+                    if let fills = PlayerGesture.fillsScreen(afterPinch: scale, isFullscreen: isFullscreen) { fillsScreen = fills }
                 }
             )
             .ignoresSafeArea(edges: isFullscreen ? .all : [])
@@ -1212,7 +1201,7 @@ private struct PlayerControls: View {
                     if seekHint.goesLive {
                         Text("Live")
                             .font(.subheadline.weight(.bold))
-                    } else if seekHint.seconds > Self.skipSeconds {
+                    } else if seekHint.seconds > PlayerGesture.skipSeconds {
                         Text("\(seekHint.isLeading ? "−" : "+")\(seekHint.seconds)")
                             .font(.subheadline.weight(.bold).monospacedDigit())
                     }
