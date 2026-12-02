@@ -120,37 +120,52 @@ final class SignalCatchGame {
         run += (newRun - run) * min(1, dt * 14)
         switch state {
         case .play:
-            timeLeft -= dt
-            spawnIn -= dt
-            if spawnIn <= 0 { spawn() }
-            let catchY = ground - Self.catchHeight
-            for index in items.indices {
-                items[index].y += items[index].speed * dt
-                let item = items[index]
-                guard !item.isDone, item.y > catchY, item.y < height - 10, abs(item.x - pupX) < Self.pupWidth / 2 + 6 else { continue }
-                items[index].isDone = true
-                if item.isCloud {
-                    stun = Self.stunTime; timeLeft -= 2; streak = 0
-                    pops.append(Pop(x: item.x, y: catchY, life: 1, text: "−2s", isBad: true))
-                } else {
-                    let points = item.bars * multiplier
-                    score += points; streak += 1
-                    pops.append(Pop(x: item.x, y: catchY, life: 1, text: "+\(points)"))
-                    if !reached, score >= Self.goal {
-                        reached = true
-                        burst()
-                        pops.append(Pop(x: width / 2, y: height * 0.4, life: 1.6, text: "Full signal!", isBig: true))
-                    }
-                }
-            }
-            items.removeAll { $0.isDone || $0.y > height + 30 * Self.artScale }
-            if timeLeft <= 0 { timeLeft = 0; end() }
+            updatePlay(dt)
         case .win, .lose:
             ending += dt
             if !showsResult, ending > (state == .win ? Self.winTime : Self.loseTime) { showsResult = true }
         case .idle:
             break
         }
+        updateEffects(dt)
+    }
+
+    /// The clock runs, signals fall, and the pup catches the ones it's under.
+    private func updatePlay(_ dt: Double) {
+        timeLeft -= dt
+        spawnIn -= dt
+        if spawnIn <= 0 { spawn() }
+        let catchY = ground - Self.catchHeight
+        for index in items.indices {
+            items[index].y += items[index].speed * dt
+            let item = items[index]
+            guard !item.isDone, item.y > catchY, item.y < height - 10, abs(item.x - pupX) < Self.pupWidth / 2 + 6 else { continue }
+            items[index].isDone = true
+            caught(item, at: catchY)
+        }
+        items.removeAll { $0.isDone || $0.y > height + 30 * Self.artScale }
+        if timeLeft <= 0 { timeLeft = 0; end() }
+    }
+
+    /// A cloud stuns the pup and costs time; signal bars score.
+    private func caught(_ item: Item, at catchY: Double) {
+        if item.isCloud {
+            stun = Self.stunTime; timeLeft -= 2; streak = 0
+            pops.append(Pop(x: item.x, y: catchY, life: 1, text: "−2s", isBad: true))
+            return
+        }
+        let points = item.bars * multiplier
+        score += points; streak += 1
+        pops.append(Pop(x: item.x, y: catchY, life: 1, text: "+\(points)"))
+        if !reached, score >= Self.goal {
+            reached = true
+            burst()
+            pops.append(Pop(x: width / 2, y: height * 0.4, life: 1.6, text: "Full signal!", isBig: true))
+        }
+    }
+
+    /// Confetti falls and the score pops float up and fade.
+    private func updateEffects(_ dt: Double) {
         for index in confetti.indices {
             confetti[index].vy += 520 * dt
             confetti[index].vx *= 1 - dt * 0.8
