@@ -481,15 +481,20 @@ private struct AmbientFrame: View {
             return
         }
         // The video can't give a frame while it's off, so this falls back on YouTube's preview sheets.
-        guard let storyboard else { return }
+        guard let still = await storyboardFrame(at: moment) else { return }
+        withAnimation(.easeInOut(duration: 1)) { frame = still }
+    }
+
+    private func storyboardFrame(at moment: Double) async -> UIImage? {
+        guard let storyboard else { return nil }
         let spot = storyboard.frame(at: moment)
-        guard let url = spot.url?.absoluteString else { return }
+        guard let url = spot.url?.absoluteString else { return nil }
         var image = ImageStore.image(for: url)
         if image == nil { image = try? await ImageStore.load(url) }
-        guard !Task.isCancelled, let sheet = image?.cgImage else { return }
+        guard !Task.isCancelled, let sheet = image?.cgImage else { return nil }
         let area = storyboard.area(column: spot.column, row: spot.row)
-        guard let cropped = sheet.cropping(to: area) else { return }
-        withAnimation(.easeInOut(duration: 1)) { frame = UIImage(cgImage: cropped) }
+        guard let cropped = sheet.cropping(to: area) else { return nil }
+        return UIImage(cgImage: cropped)
     }
 }
 
@@ -1264,25 +1269,8 @@ private struct PlayerControls: View {
 
     private var controls: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                Spacer()
-                if sleepTimer.isActive {
-                    Button {
-                        openSleepTimer()
-                    } label: {
-                        Label {
-                            Text("Sleep Timer")
-                        } icon: {
-                            SleepGlyph(timer: sleepTimer)
-                        }
-                    }
-                }
-                if player.speed != 1 {
-                    speedMenu
-                }
-                optionsMenu
-            }
-            .opacity(isScrubbing ? 0 : 1)
+            topButtons
+                .opacity(isScrubbing ? 0 : 1)
             Spacer(minLength: 0)
             PlayerProgress(clock: player.clock, player: player, duration: player.duration, isFullscreen: isFullscreen, storyboard: router.storyboard, chapters: router.details?.chapters ?? [], segments: router.usesSponsorBlock ? router.sponsorSegments : []) { scrubbing in
                 withAnimation(.easeOut(duration: 0.15)) { isScrubbing = scrubbing }
@@ -1296,17 +1284,7 @@ private struct PlayerControls: View {
         // Centred on the whole video, not on the space between the top buttons and the bar.
         .overlay {
             if !isStarting, !showsSpinner, !isScrubbing {
-                Button {
-                    player.togglePause()
-                } label: {
-                    Label {
-                        Text(player.isPaused ? "Play" : "Pause")
-                    } icon: {
-                        PlayPauseGlyph(isPaused: player.isPaused, size: 34)
-                    }
-                }
-                .labelStyle(PlayerGlyphLabelStyle(size: 34))
-                .sensoryFeedback(.impact(weight: .medium), trigger: player.isPaused)
+                playPauseButton
             }
         }
         .padding(.horizontal, Layout.cardSpacing)
@@ -1315,16 +1293,53 @@ private struct PlayerControls: View {
                 closeHandle
             }
         }
-        .background {
-            LinearGradient(stops: [
-                .init(color: .black.opacity(0.35), location: 0),
-                .init(color: .clear, location: 0.3),
-                .init(color: .clear, location: 0.7),
-                .init(color: .black.opacity(0.35), location: 1)
-            ], startPoint: .top, endPoint: .bottom)
-            .allowsHitTesting(false)
-            .ignoresSafeArea(edges: isFullscreen ? .all : [])
+        .background { controlsShade }
+    }
+
+    private var topButtons: some View {
+        HStack(spacing: 0) {
+            Spacer()
+            if sleepTimer.isActive {
+                Button {
+                    openSleepTimer()
+                } label: {
+                    Label {
+                        Text("Sleep Timer")
+                    } icon: {
+                        SleepGlyph(timer: sleepTimer)
+                    }
+                }
+            }
+            if player.speed != 1 {
+                speedMenu
+            }
+            optionsMenu
         }
+    }
+
+    private var playPauseButton: some View {
+        Button {
+            player.togglePause()
+        } label: {
+            Label {
+                Text(player.isPaused ? "Play" : "Pause")
+            } icon: {
+                PlayPauseGlyph(isPaused: player.isPaused, size: 34)
+            }
+        }
+        .labelStyle(PlayerGlyphLabelStyle(size: 34))
+        .sensoryFeedback(.impact(weight: .medium), trigger: player.isPaused)
+    }
+
+    private var controlsShade: some View {
+        LinearGradient(stops: [
+            .init(color: .black.opacity(0.35), location: 0),
+            .init(color: .clear, location: 0.3),
+            .init(color: .clear, location: 0.7),
+            .init(color: .black.opacity(0.35), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+        .allowsHitTesting(false)
+        .ignoresSafeArea(edges: isFullscreen ? .all : [])
     }
 
     /// Woof Music's player handle, on the video. It stays behind the buttons in the same row.
@@ -1386,21 +1401,7 @@ private struct PlayerControls: View {
     private var optionsMenu: some View {
         Menu {
             captionsMenu
-            if router.audioTracks.count > 1 {
-                Menu("Audio Track", systemImage: "waveform") {
-                    ForEach(router.audioTracks) { track in
-                        Button {
-                            router.selectAudioTrack(track)
-                        } label: {
-                            if router.selectedAudioTrack == track.id {
-                                Label(track.name, systemImage: "checkmark")
-                            } else {
-                                Text(track.name)
-                            }
-                        }
-                    }
-                }
-            }
+            audioTrackMenu
             Picker("Quality", systemImage: "sparkles.tv", selection: Binding(get: { router.maxHeight }, set: { height in
                 router.changeQuality(to: height)
             })) {
@@ -1413,17 +1414,7 @@ private struct PlayerControls: View {
                 }
             }
             .pickerStyle(.menu)
-            // The TV only plays YouTube.
-            let isTwitch = router.current?.isTwitch == true
-            if let screen = TVLink.shared.screen, !isTwitch {
-                Button("Play on \(screen.name)", systemImage: "tv") { router.playOnTV() }
-            }
-            Button(sleepTimer.isActive ? "Sleep Timer · On" : "Sleep Timer…", systemImage: sleepTimer.isActive ? "moon.zzz.fill" : "moon.zzz") {
-                openSleepTimer()
-            }
-            Button(WatchTogether.shared.roomCode.map { "Watch Together · \($0)" } ?? "Watch Together…", systemImage: "person.2.wave.2") {
-                if isFullscreen { setPanel(.watchTogether) } else { showsWatchTogether = true }
-            }
+            sessionButtons
             if let summary = router.streamSummary {
                 Section(summary) {}
             }
@@ -1439,6 +1430,40 @@ private struct PlayerControls: View {
         .accessibilityLabel("More")
         // Hiding the controls would take the open menu with them.
         .simultaneousGesture(TapGesture().onEnded { hideTask?.cancel() })
+    }
+
+    @ViewBuilder
+    private var audioTrackMenu: some View {
+        if router.audioTracks.count > 1 {
+            Menu("Audio Track", systemImage: "waveform") {
+                ForEach(router.audioTracks) { track in
+                    Button {
+                        router.selectAudioTrack(track)
+                    } label: {
+                        if router.selectedAudioTrack == track.id {
+                            Label(track.name, systemImage: "checkmark")
+                        } else {
+                            Text(track.name)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sessionButtons: some View {
+        // The TV only plays YouTube.
+        let isTwitch = router.current?.isTwitch == true
+        if let screen = TVLink.shared.screen, !isTwitch {
+            Button("Play on \(screen.name)", systemImage: "tv") { router.playOnTV() }
+        }
+        Button(sleepTimer.isActive ? "Sleep Timer · On" : "Sleep Timer…", systemImage: sleepTimer.isActive ? "moon.zzz.fill" : "moon.zzz") {
+            openSleepTimer()
+        }
+        Button(WatchTogether.shared.roomCode.map { "Watch Together · \($0)" } ?? "Watch Together…", systemImage: "person.2.wave.2") {
+            if isFullscreen { setPanel(.watchTogether) } else { showsWatchTogether = true }
+        }
     }
 
     private func scheduleHide() {
@@ -1780,29 +1805,7 @@ private struct WatchDetailsView: View {
             infoHeader
             PlaybackFailure(player: router.player)
             if let details = router.details {
-                descriptionCard(details)
-                if router.isLive, router.liveChatToken != nil {
-                    LiveChatButton(showsChat: $showsChat)
-                }
-                if details.commentsToken != nil {
-                    CommentsCard(details: details) { showsComments = true }
-                }
-                if !router.queue.isEmpty {
-                    QueueCard()
-                }
-                if !details.related.isEmpty {
-                    if !router.queue.isEmpty {
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.2))
-                            .frame(height: 1)
-                            .padding(.vertical, Layout.chipSpacing)
-                            .accessibilityHidden(true)
-                    }
-                    Text("Up Next")
-                        .font(.title3.bold())
-                        .padding(.top, Layout.chipSpacing)
-                    UpNextList(videos: details.related.filter { video in !router.queue.contains { $0.videoId == video.videoId } }, streams: twitchLive.channels + twitchLive.suggested)
-                }
+                detailCards(details)
             }
         }
         .padding(Layout.screenPadding)
@@ -1819,6 +1822,38 @@ private struct WatchDetailsView: View {
                 PlaylistPickerSheet(videos: [video])
             }
         }
+    }
+
+    @ViewBuilder
+    private func detailCards(_ details: WatchDetails) -> some View {
+        descriptionCard(details)
+        if router.isLive, router.liveChatToken != nil {
+            LiveChatButton(showsChat: $showsChat)
+        }
+        if details.commentsToken != nil {
+            CommentsCard(details: details) { showsComments = true }
+        }
+        if !router.queue.isEmpty {
+            QueueCard()
+        }
+        if !details.related.isEmpty {
+            upNextSection(details)
+        }
+    }
+
+    @ViewBuilder
+    private func upNextSection(_ details: WatchDetails) -> some View {
+        if !router.queue.isEmpty {
+            Rectangle()
+                .fill(Color.primary.opacity(0.2))
+                .frame(height: 1)
+                .padding(.vertical, Layout.chipSpacing)
+                .accessibilityHidden(true)
+        }
+        Text("Up Next")
+            .font(.title3.bold())
+            .padding(.top, Layout.chipSpacing)
+        UpNextList(videos: details.related.filter { video in !router.queue.contains { $0.videoId == video.videoId } }, streams: twitchLive.channels + twitchLive.suggested)
     }
 
     private var infoHeader: some View {
@@ -2495,25 +2530,7 @@ struct ChannelView: View {
                 } else {
                     header(topInset: topInset)
                 }
-                // A stream, on YouTube or Twitch, takes the featured card; the latest video then stays in the list.
-                if isLive {
-                    SectionTitle(title: youTubeLive == nil ? "Live on Twitch" : "Live Now")
-                    if let live = youTubeLive {
-                        VideoButton(video: live)
-                            .padding(.horizontal, Layout.screenPadding)
-                            .padding(.bottom, Layout.rowPadding)
-                    }
-                    if let live = twitchStream {
-                        TwitchStreamRow(channel: live)
-                            .padding(.horizontal, Layout.screenPadding)
-                            .padding(.bottom, Layout.rowPadding)
-                    }
-                } else if let featured {
-                    SectionTitle(title: isFeaturedPinned ? "Pinned Video" : "Latest Video")
-                    VideoButton(video: featured)
-                        .padding(.horizontal, Layout.screenPadding)
-                        .padding(.bottom, Layout.rowPadding)
-                }
+                featuredSection
                 if tabs.count > 1 {
                     FilterChips(titles: tabs.map(\.title), selected: selectedTab, onTap: select)
                 }
@@ -2521,19 +2538,47 @@ struct ChannelView: View {
                     LoadingRows(kind: .compact, shortsGrid: isShortsTab)
                 }
                 FeedRows(model: model, isCompact: true, shortsGrid: isShortsTab)
-                if let description = page?.channel?.description, !description.isEmpty {
-                    SectionTitle(title: "About")
-                    Text(description)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, Layout.screenPadding)
-                        .padding(.bottom, Layout.sectionGap)
-                }
+                aboutSection
             }
             // The banner stays at the screen's top, so the page doesn't pull down past it.
             .noPullAtTop()
         }
         .detailBarTitle(page?.channel?.title ?? "")
+    }
+
+    /// A stream, on YouTube or Twitch, takes the featured card; the latest video then stays in the list.
+    @ViewBuilder
+    private var featuredSection: some View {
+        if isLive {
+            SectionTitle(title: youTubeLive == nil ? "Live on Twitch" : "Live Now")
+            if let live = youTubeLive {
+                VideoButton(video: live)
+                    .padding(.horizontal, Layout.screenPadding)
+                    .padding(.bottom, Layout.rowPadding)
+            }
+            if let live = twitchStream {
+                TwitchStreamRow(channel: live)
+                    .padding(.horizontal, Layout.screenPadding)
+                    .padding(.bottom, Layout.rowPadding)
+            }
+        } else if let featured {
+            SectionTitle(title: isFeaturedPinned ? "Pinned Video" : "Latest Video")
+            VideoButton(video: featured)
+                .padding(.horizontal, Layout.screenPadding)
+                .padding(.bottom, Layout.rowPadding)
+        }
+    }
+
+    @ViewBuilder
+    private var aboutSection: some View {
+        if let description = page?.channel?.description, !description.isEmpty {
+            SectionTitle(title: "About")
+            Text(description)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, Layout.screenPadding)
+                .padding(.bottom, Layout.sectionGap)
+        }
     }
 
     private var isLive: Bool { youTubeLive != nil || twitchStream != nil }
