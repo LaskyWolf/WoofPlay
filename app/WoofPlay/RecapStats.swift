@@ -304,14 +304,8 @@ struct BadgeTally {
         startDay(watch.day, date)
 
         seconds += watch.seconds
-        let habit = Self.habitMinutes * 60
-        if daySeconds < habit, daySeconds + watch.seconds >= habit { habitDays += 1 }
-        daySeconds += watch.seconds
-        raise(.marathon, to: daySeconds / 60)
-        if watch.hasHour { addHour(Recap.calendar.component(.hour, from: date), of: watch) }
-        if watch.hasHour, zones.insert(watch.zone).inserted {
-            raise(.jetSetter, to: ((zones.max() ?? 0) - (zones.min() ?? 0)) / 3600)
-        }
+        addDayTime(watch)
+        if watch.hasHour { addClock(watch, at: date) }
         if Recap.calendar.isDateInWeekend(date) { shareSeconds[.weekendWarrior, default: 0] += watch.seconds }
         addKind(of: watch)
         if Twitch.isTwitch(watch.videoId) { twitchSeconds += watch.seconds }
@@ -319,6 +313,22 @@ struct BadgeTally {
         if watch.isPlay, watch.kind != .short { addPlay(watch) }
 
         for kind in RecapBadge.Kind.allCases where earned[kind] == nil && isMet(kind) { earned[kind] = date }
+    }
+
+    /// Time watched today, toward the daily habit and the marathon.
+    private mutating func addDayTime(_ watch: Watch) {
+        let habit = Self.habitMinutes * 60
+        if daySeconds < habit, daySeconds + watch.seconds >= habit { habitDays += 1 }
+        daySeconds += watch.seconds
+        raise(.marathon, to: daySeconds / 60)
+    }
+
+    /// The hour and time zone of a watch that knows its hour.
+    private mutating func addClock(_ watch: Watch, at date: Date) {
+        addHour(Recap.calendar.component(.hour, from: date), of: watch)
+        if zones.insert(watch.zone).inserted {
+            raise(.jetSetter, to: ((zones.max() ?? 0) - (zones.min() ?? 0)) / 3600)
+        }
     }
 
     /// What only a live stream, a Short or a video counts toward.

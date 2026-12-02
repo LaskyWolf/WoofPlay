@@ -84,6 +84,13 @@ final class ShortsModel: ObservableObject {
         captionCues = []
         // At the same time as the stream, so the comment doesn't wait for the video.
         async let detailsLoaded: Void = loadDetails(of: video)
+        await startStream(of: video)
+        await detailsLoaded
+        guard !Task.isCancelled else { return }
+        await loadMoreIfNeeded(after: video)
+    }
+
+    private func startStream(of video: YouTubeVideo) async {
         do {
             let stream = try await StreamLoader.load(videoId: video.videoId, maxHeight: 1080)
             guard !Task.isCancelled else { return }
@@ -100,9 +107,6 @@ final class ShortsModel: ObservableObject {
             guard !Task.isCancelled else { return }
             errorText = error.localizedDescription
         }
-        await detailsLoaded
-        guard !Task.isCancelled else { return }
-        await loadMoreIfNeeded(after: video)
     }
 
     /// Shorts from the sequence arrive as bare IDs, so the stream names them.

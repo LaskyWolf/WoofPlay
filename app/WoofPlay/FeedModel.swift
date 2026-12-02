@@ -161,39 +161,49 @@ final class FeedModel {
         let generation = loadGeneration
         let homeFile = savedHomeFile()
         isLoading = true
-        defer {
-            if generation == loadGeneration {
-                isLoading = false
-                isSwitching = false
-            }
-        }
+        defer { endLoad(generation) }
         do {
             let json = try await fetch(source)
             let parsed = await offMain { (FeedParser.items(in: json), FeedParser.continuation(in: json), FeedModel.parseChips(json)) }
-            var page = parsed.0
             guard generation == loadGeneration else { return }
-            isHome = source == .browse(YouTubeFeeds.home)
-            isSubscriptions = source == .browse(YouTubeFeeds.subscriptions)
-            if isSubscriptions { await MemberChannels.load() }
+            await noteKind(of: source)
             guard generation == loadGeneration else { return }
-            page = page.filter(shows)
+            let page = parsed.0.filter(shows)
             notePlaylist(source, json: json)
-            // Switching accounts while this loads changes the file, and either account could have been the one that asked.
-            if isHome, savedHomeFile() == homeFile {
-                await offMain { SavedHome.write(json, to: homeFile) }
-                guard generation == loadGeneration else { return }
-            }
-            var token = parsed.1
-            if isHome {
-                (page, token) = await freshHomeRows(from: page, token: token)
-                guard generation == loadGeneration else { return }
-            }
-            show(page, token: token, chips: keepChips ? nil : parsed.2, from: source)
-        } catch {
+            await saveHome(json, to: homeFile)
             guard generation == loadGeneration else { return }
-            errorText = error.localizedDescription
-            if isSwitching { items = [] }
+            let (rows, token) = await isHome ? freshHomeRows(from: page, token: parsed.1) : (page, parsed.1)
+            guard generation == loadGeneration else { return }
+            show(rows, token: token, chips: keepChips ? nil : parsed.2, from: source)
+        } catch {
+            failLoad(error, generation: generation)
         }
+    }
+
+    private func endLoad(_ generation: Int) {
+        guard generation == loadGeneration else { return }
+        isLoading = false
+        isSwitching = false
+    }
+
+    private func failLoad(_ error: Error, generation: Int) {
+        guard generation == loadGeneration else { return }
+        errorText = error.localizedDescription
+        if isSwitching { items = [] }
+    }
+
+    /// Whether the page is Home or Subscriptions. Subscriptions needs the member channels first.
+    private func noteKind(of source: FeedSource) async {
+        isHome = source == .browse(YouTubeFeeds.home)
+        isSubscriptions = source == .browse(YouTubeFeeds.subscriptions)
+        if isSubscriptions { await MemberChannels.load() }
+    }
+
+    /// Keeps Home for the next launch.
+    /// Switching accounts while this loads changes the file, and either account could have been the one that asked.
+    private func saveHome(_ json: [String: Any], to homeFile: URL) async {
+        guard isHome, savedHomeFile() == homeFile else { return }
+        await offMain { SavedHome.write(json, to: homeFile) }
     }
 
     /// Whether the page is a playlist, and the cover someone gave it.

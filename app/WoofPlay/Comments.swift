@@ -350,9 +350,7 @@ final class CommentsModel: ObservableObject {
                     let next = CommentsParser.flowRoute(from: command)
                     route = (next.flowId, next.targetId)
                 }
-                let parsed = steps.map(CommentsParser.parseReportStep)
-                let step = parsed.first { $0.stepId != nil && $0.stepId == state["currentStepId"] as? String } ?? parsed.last
-                if try isConfirmed(after: step?.page, state: &state) { return }
+                if try isConfirmed(after: Self.currentPage(of: steps, state: state), state: &state) { return }
             }
             throw YouTubeAPIError(errorDescription: "YouTube didn't finish the report.")
         } catch {
@@ -367,6 +365,13 @@ final class CommentsModel: ObservableObject {
             throw YouTubeAPIError(errorDescription: "YouTube didn't accept the report.")
         }
         return steps
+    }
+
+    /// The page of the step YouTube says is current, or the last step when it names none.
+    private static func currentPage(of steps: [[String: Any]], state: [String: Any]) -> CommentsParser.CommentReportStep.Page? {
+        let parsed = steps.map(CommentsParser.parseReportStep)
+        let step = parsed.first { $0.stepId != nil && $0.stepId == state["currentStepId"] as? String } ?? parsed.last
+        return step?.page
     }
 
     /// True on the confirmation. The details step is answered in `state`, and any other page is an error.

@@ -377,21 +377,25 @@ private struct CommentRow: View {
     private func voteButton(_ side: CommentVoteState) -> some View {
         let isOn = comment.vote == side
         let isLike = side == .liked
-        let symbol = isLike ? "hand.thumbsup" : "hand.thumbsdown"
+        let count = isOn ? comment.likeCountLiked : comment.likeCount
         return Button {
             Task { await model.vote(comment, side) }
         } label: {
             Label {
-                if isLike { Text(isOn ? comment.likeCountLiked : comment.likeCount) }
+                if isLike { Text(count) }
             } icon: {
-                Image(systemName: isOn ? symbol + ".fill" : symbol)
-                    .glyphMotion(isOn ? .pop : .deflate, trigger: isOn)
+                voteIcon(isLike ? "hand.thumbsup" : "hand.thumbsdown", isOn: isOn)
             }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(.rect)
         }
         .accessibilityLabel(isLike ? "Like" : "Dislike")
-        .accessibilityValue(isLike ? (isOn ? comment.likeCountLiked : comment.likeCount) : "")
+        .accessibilityValue(isLike ? count : "")
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private func voteIcon(_ symbol: String, isOn: Bool) -> some View {
+        Image(systemName: isOn ? symbol + ".fill" : symbol)
+            .glyphMotion(isOn ? .pop : .deflate, trigger: isOn)
     }
 }
