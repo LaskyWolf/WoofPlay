@@ -109,6 +109,23 @@ struct WatchTogetherView: View {
 
     @ViewBuilder
     private var roomSections: some View {
+        roomCodeSection
+
+        joinRequestsSection
+
+        suggestionsSection
+
+        membersSection
+
+        Section {
+            Button("Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                room.leave()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var roomCodeSection: some View {
         Section {
             VStack(alignment: .leading, spacing: Layout.rowPadding) {
                 Text(room.isHost ? "You're the host" : "Watching along")
@@ -134,7 +151,10 @@ struct WatchTogetherView: View {
                 Text("The host controls the video. Suggest videos from any video's menu.")
             }
         }
+    }
 
+    @ViewBuilder
+    private var joinRequestsSection: some View {
         if room.isHost, !room.joinRequests.isEmpty {
             Section("Wants to Join") {
                 ForEach(room.joinRequests) { request in
@@ -152,7 +172,10 @@ struct WatchTogetherView: View {
                 }
             }
         }
+    }
 
+    @ViewBuilder
+    private var suggestionsSection: some View {
         if room.isHost, !room.suggestions.isEmpty {
             Section("Suggestions") {
                 ForEach(room.suggestions) { suggestion in
@@ -172,7 +195,10 @@ struct WatchTogetherView: View {
                 }
             }
         }
+    }
 
+    @ViewBuilder
+    private var membersSection: some View {
         Section("In the Room") {
             ForEach(room.users) { user in
                 let name = WatchTogether.displayName(user.username)
@@ -207,12 +233,6 @@ struct WatchTogetherView: View {
                         Button("Remove", systemImage: "person.fill.xmark", role: .destructive) { room.kick(user) }
                     }
                 }
-            }
-        }
-
-        Section {
-            Button("Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                room.leave()
             }
         }
     }
