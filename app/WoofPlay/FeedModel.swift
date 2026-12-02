@@ -177,8 +177,7 @@ final class FeedModel {
             if isSubscriptions { await MemberChannels.load() }
             guard generation == loadGeneration else { return }
             page = page.filter(shows)
-            if case .browse(let id, _) = source { isPlaylist = id.hasPrefix("VL") } else { isPlaylist = false }
-            cover = isPlaylist ? Self.ownCover(in: json) : nil
+            notePlaylist(source, json: json)
             // Switching accounts while this loads changes the file, and either account could have been the one that asked.
             if isHome, savedHomeFile() == homeFile {
                 await offMain { SavedHome.write(json, to: homeFile) }
@@ -189,23 +188,34 @@ final class FeedModel {
                 (page, token) = await freshHomeRows(from: page, token: token)
                 guard generation == loadGeneration else { return }
             }
-            if !keepChips { chips = parsed.2 }
-            nextToken = token
-            places = [:]
-            page = FeedParser.arrangingShorts(page, keepsOrder: isPlaylist)
-            if items.isEmpty {
-                withAnimation(.easeOut(duration: 0.25)) { items = page }
-            } else {
-                withTransaction(\.disablesAnimations, true) { items = page }
-            }
-            if case .search(let query, _) = source { nextQuery = query } else { nextQuery = nil }
-            errorText = nil
-            didLoadFresh = true
+            show(page, token: token, chips: keepChips ? nil : parsed.2, from: source)
         } catch {
             guard generation == loadGeneration else { return }
             errorText = error.localizedDescription
             if isSwitching { items = [] }
         }
+    }
+
+    /// Whether the page is a playlist, and the cover someone gave it.
+    private func notePlaylist(_ source: FeedSource, json: [String: Any]) {
+        if case .browse(let id, _) = source { isPlaylist = id.hasPrefix("VL") } else { isPlaylist = false }
+        cover = isPlaylist ? Self.ownCover(in: json) : nil
+    }
+
+    /// Puts a fresh first page on screen. Nil `newChips` keeps the filters already showing.
+    private func show(_ page: [FeedItem], token: String?, chips newChips: [FeedChip]?, from source: FeedSource) {
+        if let newChips { chips = newChips }
+        nextToken = token
+        places = [:]
+        let page = FeedParser.arrangingShorts(page, keepsOrder: isPlaylist)
+        if items.isEmpty {
+            withAnimation(.easeOut(duration: 0.25)) { items = page }
+        } else {
+            withTransaction(\.disablesAnimations, true) { items = page }
+        }
+        if case .search(let query, _) = source { nextQuery = query } else { nextQuery = nil }
+        errorText = nil
+        didLoadFresh = true
     }
 
     func loadMore(after item: FeedItem) async {
