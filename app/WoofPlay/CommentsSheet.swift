@@ -239,85 +239,115 @@ private struct CommentRow: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                HStack(spacing: 4) {
-                    // The creator's name sits on a pill, as on YouTube.
-                    Text(comment.author)
-                        .foregroundStyle(comment.isCreator ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
-                        .padding(.horizontal, comment.isCreator ? Layout.cardSpacing + 2 : 0)
-                        .background(comment.isCreator ? Color.secondary : .clear, in: .capsule)
-                    if comment.isVerified {
-                        Image(systemName: "checkmark.seal.fill")
-                            .accessibilityLabel("Verified")
-                    }
-                    if let time = comment.time {
-                        Text("· \(time)")
-                    }
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                authorLine
                 Text(text)
                     .font(.subheadline)
                     .tint(.accentColor)
                     .textSelection(.enabled)
-                HStack(spacing: 16) {
-                    voteButton(.liked)
-                    voteButton(.disliked)
-                    if comment.replyParams != nil {
-                        Button {
-                            onReply(comment)
-                        } label: {
-                            Text("Reply").frame(minHeight: 44).contentShape(.rect)
-                        }
-                    }
-                    if comment.repliesToken != nil, comment.replies.isEmpty {
-                        Button {
-                            Task { await model.loadReplies(of: comment) }
-                        } label: {
-                            Group {
-                                if comment.isLoadingReplies {
-                                    ProgressView()
-                                } else {
-                                    Text(comment.repliesLabel)
-                                }
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(.rect)
-                        }
-                    }
-                    if comment.isHearted {
-                        ZStack(alignment: .bottomTrailing) {
-                            Avatar(url: comment.creatorAvatar, size: Self.heartAvatarSize)
-                            Image(systemName: "heart.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.red)
-                                .offset(x: 3, y: 3)
-                        }
-                        .accessibilityElement()
-                        .accessibilityLabel(comment.heartLabel ?? "Hearted by the creator")
-                    }
-                }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.tint)
-                .buttonStyle(ZoomPressStyle())
-                .foregroundStyle(.secondary)
-                .sensoryFeedback(.impact(weight: .light), trigger: comment.vote)
+                actionRow
             }
         }
         .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") {
-                UIPasteboard.general.string = comment.plainText
-            }
-            if comment.editParams != nil {
-                Button("Edit", systemImage: "pencil") { onEdit(comment) }
-            }
-            if comment.deleteAction != nil {
-                Button("Delete", systemImage: "trash", role: .destructive) { onDelete(comment) }
-            }
-            if comment.reportParams != nil {
-                Button("Report", systemImage: "flag") { Task { await model.startReport(comment) } }
-            }
+            menuItems
         }
         .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder
+    private var authorLine: some View {
+        HStack(spacing: 4) {
+            // The creator's name sits on a pill, as on YouTube.
+            Text(comment.author)
+                .foregroundStyle(comment.isCreator ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+                .padding(.horizontal, comment.isCreator ? Layout.cardSpacing + 2 : 0)
+                .background(comment.isCreator ? Color.secondary : .clear, in: .capsule)
+            if comment.isVerified {
+                Image(systemName: "checkmark.seal.fill")
+                    .accessibilityLabel("Verified")
+            }
+            if let time = comment.time {
+                Text("· \(time)")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private var actionRow: some View {
+        HStack(spacing: 16) {
+            voteButton(.liked)
+            voteButton(.disliked)
+            replyButton
+            repliesButton
+            heartBadge
+        }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(.tint)
+        .buttonStyle(ZoomPressStyle())
+        .foregroundStyle(.secondary)
+        .sensoryFeedback(.impact(weight: .light), trigger: comment.vote)
+    }
+
+    @ViewBuilder
+    private var replyButton: some View {
+        if comment.replyParams != nil {
+            Button {
+                onReply(comment)
+            } label: {
+                Text("Reply").frame(minHeight: 44).contentShape(.rect)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var repliesButton: some View {
+        if comment.repliesToken != nil, comment.replies.isEmpty {
+            Button {
+                Task { await model.loadReplies(of: comment) }
+            } label: {
+                Group {
+                    if comment.isLoadingReplies {
+                        ProgressView()
+                    } else {
+                        Text(comment.repliesLabel)
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var heartBadge: some View {
+        if comment.isHearted {
+            ZStack(alignment: .bottomTrailing) {
+                Avatar(url: comment.creatorAvatar, size: Self.heartAvatarSize)
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.red)
+                    .offset(x: 3, y: 3)
+            }
+            .accessibilityElement()
+            .accessibilityLabel(comment.heartLabel ?? "Hearted by the creator")
+        }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button("Copy", systemImage: "doc.on.doc") {
+            UIPasteboard.general.string = comment.plainText
+        }
+        if comment.editParams != nil {
+            Button("Edit", systemImage: "pencil") { onEdit(comment) }
+        }
+        if comment.deleteAction != nil {
+            Button("Delete", systemImage: "trash", role: .destructive) { onDelete(comment) }
+        }
+        if comment.reportParams != nil {
+            Button("Report", systemImage: "flag") { Task { await model.startReport(comment) } }
+        }
     }
 
     /// Links open in the app, and a time like 1:23 jumps there in the video.
