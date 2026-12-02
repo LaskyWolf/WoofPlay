@@ -314,13 +314,7 @@ final class WatchTimer {
             last = nil
             return
         }
-        // Played again after its end. A Short starts over by itself, so that's still the same viewing.
-        if kind == .video, let last, duration > 0, last >= duration * WatchPositions.finishedFraction, time < WatchSegments.longestStep {
-            save()
-            record = nil
-            played = 0
-            isPlay = false
-        }
+        startOverIfReplayed(at: time, kind: kind, duration: duration)
         let step = last.map { time - $0 } ?? 0
         last = time
         // A seek, or a Short starting over, isn't time spent watching.
@@ -340,7 +334,21 @@ final class WatchTimer {
         current.channel = video.channelTitle ?? details?.channelTitle ?? current.channel
         current.avatar = video.channelAvatarURL ?? details?.channelAvatar ?? current.avatar
         record = current
+        saveIfDue(current, kind: kind, duration: duration)
+    }
 
+    /// Played again after its end. A Short starts over by itself, so that's still the same viewing.
+    private func startOverIfReplayed(at time: Double, kind: Watch.Kind, duration: Double) {
+        guard kind == .video, let last, duration > 0, last >= duration * WatchPositions.finishedFraction,
+              time < WatchSegments.longestStep else { return }
+        save()
+        record = nil
+        played = 0
+        isPlay = false
+    }
+
+    /// The first save makes it a play. After that, it saves every `saveEverySeconds`.
+    private func saveIfDue(_ current: Watch, kind: Watch.Kind, duration: Double) {
         let isShorter = kind != .live && duration > 0 && duration / 2 < Self.playSeconds
         if !isPlay, played >= (isShorter ? duration / 2 : Self.playSeconds) {
             isPlay = true

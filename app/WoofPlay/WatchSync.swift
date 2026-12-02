@@ -246,11 +246,7 @@ struct WatchSyncRun: Equatable, Sendable {
         var memory = loadMemory(accountName)
 
         let answer = try await SyncAccount.shared.send("blobs", code: code)
-        var remote: [Int: Stamp] = [:]
-        for blob in try Self.decode(BlobList.self, from: answer.data).blobs where blob.key.hasPrefix(prefix) {
-            guard let week = Int(blob.key.dropFirst(prefix.count)) else { continue }
-            remote[week] = Stamp(version: blob.version, updatedAt: blob.updatedAt)
-        }
+        let remote = try Self.remoteWeeks(in: answer.data, prefix: prefix)
 
         // In order, so deletions come first: they're in the lowest week.
         let weeks = Set(try await WatchLog.shared.weeks(in: storage)).union(remote.keys)
@@ -268,6 +264,16 @@ struct WatchSyncRun: Equatable, Sendable {
             save(memory)
         }
         if let problem { throw problem }
+    }
+
+    /// Each week Woof Cloud holds for this account, by the number at the end of its key.
+    private static func remoteWeeks(in data: Data, prefix: String) throws -> [Int: Stamp] {
+        var remote: [Int: Stamp] = [:]
+        for blob in try decode(BlobList.self, from: data).blobs where blob.key.hasPrefix(prefix) {
+            guard let week = Int(blob.key.dropFirst(prefix.count)) else { continue }
+            remote[week] = Stamp(version: blob.version, updatedAt: blob.updatedAt)
+        }
+        return remote
     }
 
     private func sync(_ week: Int, blobKey: String, remote: Stamp?, known: Memory.Week?, _ outcome: inout Outcome) async throws -> Memory.Week? {

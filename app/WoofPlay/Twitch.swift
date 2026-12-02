@@ -102,12 +102,7 @@ enum Twitch {
     /// the name without spaces) counts only if that Twitch channel lists this YouTube channel among its
     /// social links, so a stranger with the same name never matches.
     static func liveStream(ofYouTubeChannel id: String, handle: String?, title: String?, pageText: String) async -> TwitchChannel? {
-        var guesses = logins(in: pageText)
-        // "TC Zwag" streams as "zwag", so each word of the title is a guess too. The links check every guess.
-        let words = title?.split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "_") }).map(String.init) ?? []
-        guesses += ([handle?.replacingOccurrences(of: "@", with: ""), title?.filter { $0.isLetter || $0.isNumber || $0 == "_" }] + words)
-            .compactMap { $0?.lowercased() }
-        guesses = guesses.reduce(into: [String]()) { if isLogin($1), !$0.contains($1) { $0.append($1) } }
+        let guesses = loginGuesses(handle: handle, title: title, pageText: pageText)
         guard !guesses.isEmpty,
               let data = try? await gql("query($logins: [String!]) { users(logins: $logins) { \(userFields) channel { socialMedias { url } } } }", ["logins": guesses]),
               let users = data["users"] as? [Any] else { return nil }
@@ -116,6 +111,16 @@ enum Twitch {
             if urls.contains(where: { leads($0, toChannel: id, handle: handle) }) { return live(user) }
         }
         return nil
+    }
+
+    /// Twitch links on the page first, then the handle, the name without spaces and each word of the name, once each.
+    static func loginGuesses(handle: String?, title: String?, pageText: String) -> [String] {
+        var guesses = logins(in: pageText)
+        // "TC Zwag" streams as "zwag", so each word of the title is a guess too. The links check every guess.
+        let words = title?.split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "_") }).map(String.init) ?? []
+        guesses += ([handle?.replacingOccurrences(of: "@", with: ""), title?.filter { $0.isLetter || $0.isNumber || $0 == "_" }] + words)
+            .compactMap { $0?.lowercased() }
+        return guesses.reduce(into: [String]()) { if isLogin($1), !$0.contains($1) { $0.append($1) } }
     }
 
     /// Profile, stream and YouTube links of these channels, 100 per request as GQL allows.
@@ -427,6 +432,8 @@ enum Twitch {
         """
         assert(logins(in: #"q=https%3A%2F%2Fwww.twitch.tv%2FZwag&v "https://twitch.tv/other_1""#) == ["zwag", "other_1"])
         assert(logins(in: #""https:\/\/www.twitch.tv\/Zwag""#) == ["zwag"])
+        assert(loginGuesses(handle: "@TCZwag", title: "TC Zwag", pageText: "twitch.tv/zwag") == ["zwag", "tczwag"])
+        assert(loginGuesses(handle: nil, title: nil, pageText: "").isEmpty)
         assert(leads("https://www.youtube.com/channel/UCpUS8oR-IJSP3gFYrGAWEuQ", toChannel: "UCpUS8oR-IJSP3gFYrGAWEuQ", handle: nil))
         assert(leads("youtube.com/@Zwag", toChannel: "UCx", handle: "@zwag"))
         assert(!leads("https://twitch.tv/@zwag", toChannel: "UCx", handle: "@zwag"))
