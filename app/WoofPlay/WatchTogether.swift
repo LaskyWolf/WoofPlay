@@ -310,15 +310,7 @@ final class WatchTogether {
     private func handleMessage(_ type: String, _ payload: Data) throws {
         switch type {
         case LTMessage.serverCapabilities:
-            switch pendingRequest {
-            case .create(let name): connection?.send(LTMessage.createRoom, LTCreateRoom(username: name))
-            case .join(let code, let name):
-                connection?.send(LTMessage.joinRoom, LTJoinRoom(roomCode: code, username: name))
-                status = .waitingForApproval
-            case .reconnect(let token): connection?.send(LTMessage.reconnect, LTReconnect(sessionToken: token))
-            case nil: break
-            }
-            pendingRequest = nil
+            sendPendingRequest()
 
         case LTMessage.roomCreated:
             enter(try LTJoined.decode(.created, payload))
@@ -335,23 +327,9 @@ final class WatchTogether {
             notice = reason.isEmpty ? "The host removed you from the room." : "Removed from the room: \(reason)"
             leaveQuietly()
 
-        case LTMessage.joinRequest:
-            let request = try LTUserEvent(decoding: payload)
-            joinRequests.removeAll { $0.userId == request.userId }
-            joinRequests.append(request)
-        case LTMessage.userJoined:
-            let user = try LTUserEvent(decoding: payload)
-            users.removeAll { $0.userId == user.userId }
-            users.append(LTUser(userId: user.userId, username: user.username, isHost: false, isConnected: true))
-            joinRequests.removeAll { $0.userId == user.userId }
-        case LTMessage.userLeft:
-            let user = try LTUserEvent(decoding: payload)
-            users.removeAll { $0.userId == user.userId }
-        case LTMessage.userDisconnected, LTMessage.userReconnected:
-            let user = try LTUserEvent(decoding: payload)
-            if let index = users.firstIndex(where: { $0.userId == user.userId }) {
-                users[index].isConnected = type == LTMessage.userReconnected
-            }
+        case LTMessage.joinRequest, LTMessage.userJoined, LTMessage.userLeft,
+             LTMessage.userDisconnected, LTMessage.userReconnected:
+            handleUserEvent(type, try LTUserEvent(decoding: payload))
         case LTMessage.hostChanged:
             setHost(try LTUserEvent(decoding: payload).userId)
 
@@ -383,20 +361,55 @@ final class WatchTogether {
                 reconnectAfterRestart(token: token, after: max(1, eta) + Double.random(in: 0...2))
             }
         case LTMessage.error:
-            let error = try LTNotice(decoding: payload)
-            FileLog.shared.append("watchTogether", "WARNING", "server error \(error.code): \(error.message)")
-            // Races the next message repairs on its own.
-            if ["stale_action", "stale_track", "sync_rate_limited"].contains(error.code) { return }
-            if status == .reconnecting {
-                notice = "The room has closed."
-                leaveQuietly()
-                return
-            }
-            notice = error.message.isEmpty ? error.code : error.message
-            if status == .waitingForApproval || status == .connecting { leaveQuietly() }
+            handleServerError(try LTNotice(decoding: payload))
         default:
             break
         }
+    }
+
+    /// The server is ready, so the create, join or reconnect waiting for it goes out.
+    private func sendPendingRequest() {
+        switch pendingRequest {
+        case .create(let name): connection?.send(LTMessage.createRoom, LTCreateRoom(username: name))
+        case .join(let code, let name):
+            connection?.send(LTMessage.joinRoom, LTJoinRoom(roomCode: code, username: name))
+            status = .waitingForApproval
+        case .reconnect(let token): connection?.send(LTMessage.reconnect, LTReconnect(sessionToken: token))
+        case nil: break
+        }
+        pendingRequest = nil
+    }
+
+    /// Someone asked in, came in, left, dropped or came back.
+    private func handleUserEvent(_ type: String, _ user: LTUserEvent) {
+        switch type {
+        case LTMessage.joinRequest:
+            joinRequests.removeAll { $0.userId == user.userId }
+            joinRequests.append(user)
+        case LTMessage.userJoined:
+            users.removeAll { $0.userId == user.userId }
+            users.append(LTUser(userId: user.userId, username: user.username, isHost: false, isConnected: true))
+            joinRequests.removeAll { $0.userId == user.userId }
+        case LTMessage.userLeft:
+            users.removeAll { $0.userId == user.userId }
+        default:
+            if let index = users.firstIndex(where: { $0.userId == user.userId }) {
+                users[index].isConnected = type == LTMessage.userReconnected
+            }
+        }
+    }
+
+    private func handleServerError(_ error: LTNotice) {
+        FileLog.shared.append("watchTogether", "WARNING", "server error \(error.code): \(error.message)")
+        // Races the next message repairs on its own.
+        if ["stale_action", "stale_track", "sync_rate_limited"].contains(error.code) { return }
+        if status == .reconnecting {
+            notice = "The room has closed."
+            leaveQuietly()
+            return
+        }
+        notice = error.message.isEmpty ? error.code : error.message
+        if status == .waitingForApproval || status == .connecting { leaveQuietly() }
     }
 
     private func enter(_ joined: LTJoined) {
