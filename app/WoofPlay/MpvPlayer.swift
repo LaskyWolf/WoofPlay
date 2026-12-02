@@ -555,30 +555,39 @@ final class MpvPlayer: ObservableObject {
         guard let namePointer = property.name else { return }
         let name = String(cString: namePointer)
         if property.format == MPV_FORMAT_FLAG {
-            let isOn = property.data?.load(as: Int32.self) != 0
-            if name == "pause" {
-                player?.publish { $0.isPaused = isOn }
-            } else {
-                player?.publish {
-                    $0.isBuffering = isOn
-                    if isOn {
-                        $0.keepStill()
-                        $0.addLog("[player] ran out of video at \($0.time.clockText)")
-                    }
+            handleFlag(name, isOn: property.data?.load(as: Int32.self) != 0, player: player)
+        } else if property.format == MPV_FORMAT_DOUBLE, let value = property.data?.load(as: Double.self), value.isFinite {
+            handleNumber(name, value: value, player: player, lastTick: &lastTick)
+        }
+    }
+
+    /// `pause` or `paused-for-cache`.
+    private static func handleFlag(_ name: String, isOn: Bool, player: MpvPlayer?) {
+        if name == "pause" {
+            player?.publish { $0.isPaused = isOn }
+        } else {
+            player?.publish {
+                $0.isBuffering = isOn
+                if isOn {
+                    $0.keepStill()
+                    $0.addLog("[player] ran out of video at \($0.time.clockText)")
                 }
             }
-        } else if property.format == MPV_FORMAT_DOUBLE, let value = property.data?.load(as: Double.self), value.isFinite {
-            if name == "duration" {
-                player?.publish { $0.duration = value }
-            } else if name == "video-params/aspect" {
-                if value > 0 { player?.publish { $0.videoAspect = value } }
-            } else if Int(value * ticksPerSecond) != lastTick {
-                lastTick = Int(value * ticksPerSecond)
-                player?.publish {
-                    $0.clock.time = value
-                    $0.measureLiveDelay(at: value)
-                    if Date().timeIntervalSince($0.lastStill) >= Self.stillInterval { $0.keepStill() }
-                }
+        }
+    }
+
+    /// `duration`, `video-params/aspect` or the play position.
+    private static func handleNumber(_ name: String, value: Double, player: MpvPlayer?, lastTick: inout Int) {
+        if name == "duration" {
+            player?.publish { $0.duration = value }
+        } else if name == "video-params/aspect" {
+            if value > 0 { player?.publish { $0.videoAspect = value } }
+        } else if Int(value * ticksPerSecond) != lastTick {
+            lastTick = Int(value * ticksPerSecond)
+            player?.publish {
+                $0.clock.time = value
+                $0.measureLiveDelay(at: value)
+                if Date().timeIntervalSince($0.lastStill) >= Self.stillInterval { $0.keepStill() }
             }
         }
     }
