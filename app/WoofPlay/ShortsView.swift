@@ -228,26 +228,15 @@ struct ShortsView: View {
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width > 0 ? $0.containerSize.width : 0 } action: { _, width in
             if width > 0 { showCurrentPage() }
         }
-        .onScrollPhaseChange { oldPhase, phase, context in
-            let width = context.geometry.containerSize.width
-            guard oldPhase.isScrolling, phase == .idle, width > 0 else { return }
-            let page = Int((context.geometry.contentOffset.x / width).rounded())
-            if model.shorts.indices.contains(page) { model.currentId = model.shorts[page].videoId }
-        }
+        .onScrollPhaseChange { oldPhase, phase, context in scrollPhaseChanged(from: oldPhase, to: phase, context: context) }
         .scrollDisabled(scrub != nil)
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) { topBar }
         .overlay(alignment: .topTrailing) {
-            if let video = model.currentVideo {
-                ShortsMoreMenu(model: model, player: model.player, video: video)
-                    .padding(.trailing, Layout.chipSpacing)
-            }
+            moreMenu
         }
         .overlay(alignment: .top) {
-            if scrub != nil {
-                ScrubPill(clock: model.player.clock, player: model.player)
-                    .padding(.top, Layout.controlHeight)
-            }
+            scrubPill
         }
         .background(.black)
         .offset(y: pullDistance)
@@ -266,32 +255,61 @@ struct ShortsView: View {
             }
         }
         .sheet(isPresented: $showsDescription) {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Layout.rowSpacing) {
-                        if let title = model.currentVideo?.title {
-                            Text(title).font(.headline)
-                        }
-                        Text(model.details?.description ?? AttributedString("No description."))
-                            .font(.subheadline)
-                            .lineSpacing(Layout.cardSpacing)
-                            .textSelection(.enabled)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // The sheet's corners are round, so the text sits further in than on a page.
-                    .padding(.horizontal, Layout.screenPadding + Layout.chipSpacing)
-                    .padding(.vertical, Layout.chipSpacing)
-                }
-                .navigationTitle("Description")
-                .navigationBarTitleDisplayMode(.inline)
-            }
-            .presentationDetents([.medium, .large])
+            descriptionSheet
         }
         .onAppear {
             showCurrentPage()
             model.playCurrent()
         }
         .onChange(of: model.currentId) { model.playCurrent() }
+    }
+
+    @ViewBuilder
+    private var moreMenu: some View {
+        if let video = model.currentVideo {
+            ShortsMoreMenu(model: model, player: model.player, video: video)
+                .padding(.trailing, Layout.chipSpacing)
+        }
+    }
+
+    @ViewBuilder
+    private var scrubPill: some View {
+        if scrub != nil {
+            ScrubPill(clock: model.player.clock, player: model.player)
+                .padding(.top, Layout.controlHeight)
+        }
+    }
+
+    @ViewBuilder
+    private var descriptionSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Layout.rowSpacing) {
+                    if let title = model.currentVideo?.title {
+                        Text(title).font(.headline)
+                    }
+                    Text(model.details?.description ?? AttributedString("No description."))
+                        .font(.subheadline)
+                        .lineSpacing(Layout.cardSpacing)
+                        .textSelection(.enabled)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The sheet's corners are round, so the text sits further in than on a page.
+                .padding(.horizontal, Layout.screenPadding + Layout.chipSpacing)
+                .padding(.vertical, Layout.chipSpacing)
+            }
+            .navigationTitle("Description")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// A swipe that came to rest picks the Short it stopped on.
+    private func scrollPhaseChanged(from oldPhase: ScrollPhase, to phase: ScrollPhase, context: ScrollPhaseChangeContext) {
+        let width = context.geometry.containerSize.width
+        guard oldPhase.isScrolling, phase == .idle, width > 0 else { return }
+        let page = Int((context.geometry.contentOffset.x / width).rounded())
+        if model.shorts.indices.contains(page) { model.currentId = model.shorts[page].videoId }
     }
 
     private func showCurrentPage() {
