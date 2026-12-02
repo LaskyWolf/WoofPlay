@@ -222,37 +222,12 @@ struct PlayerProgress: View {
         let segment = segments.first { $0.range.contains(shownTime) }
         VStack(spacing: 0) {
             HStack(alignment: .bottom) {
-                HStack(alignment: .bottom) {
-                    // A live stream shows its LIVE tag on the video instead, all the time.
-                    if !player.isLiveStream {
-                        Text("\(shownTime.clockText) | \(duration.clockText)")
-                    }
-                    if let chapter {
-                        chapterMenu(current: chapter)
-                    }
-                    if let segment {
-                        HStack(spacing: Layout.chipSpacing / 2) {
-                            Circle().fill(segment.category.color).frame(width: 8, height: 8)
-                            Text(segment.category.title).font(.caption2.weight(.semibold))
-                        }
-                        .fixedSize()
-                    }
-                }
-                // The buttons beside it need their 44 pt, so this reaches into the bar's empty space.
-                .offset(y: Self.timeDrop)
+                timeLabels(shownTime: shownTime, chapter: chapter, segment: segment)
+                    // The buttons beside it need their 44 pt, so this reaches into the bar's empty space.
+                    .offset(y: Self.timeDrop)
                 Spacer(minLength: 0)
                 RoutePicker().frame(width: 44, height: 44)
-                Button {
-                    Orientation.setFullscreen(!isFullscreen)
-                } label: {
-                    Label {
-                        Text(isFullscreen ? "Exit Full Screen" : "Full Screen")
-                    } icon: {
-                        Image(systemName: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                    }
-                }
-                .buttonStyle(PlayerPressStyle())
-                .labelStyle(PlayerGlyphLabelStyle(size: 15))
+                fullscreenButton
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.white)
@@ -266,24 +241,62 @@ struct PlayerProgress: View {
             }
 
             if !player.isLiveStream {
-                ProgressBar(
-                    progress: Binding(get: { isEditing ? position : clock.time / total }, set: { position = $0 }),
-                    marks: chapters.dropFirst().map { $0.start / total },
-                    highlights: segments.map { BarHighlight(id: $0.id, start: $0.range.lowerBound / total, end: min($0.range.upperBound / total, 1), color: $0.category.color) },
-                    onEditingChanged: { editing in
-                        if editing {
-                            position = clock.time / total
-                        } else {
-                            player.seek(to: position * total)
-                        }
-                        isEditing = editing
-                        onScrubbing(editing)
-                    }
-                )
+                progressBar(total: total)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .sensoryFeedback(.selection, trigger: chapter?.start) { _, _ in isEditing }
+    }
+
+    /// The time, the chapter and the SponsorBlock segment, over the start of the bar.
+    private func timeLabels(shownTime: Double, chapter: Chapter?, segment: SponsorSegment?) -> some View {
+        HStack(alignment: .bottom) {
+            // A live stream shows its LIVE tag on the video instead, all the time.
+            if !player.isLiveStream {
+                Text("\(shownTime.clockText) | \(duration.clockText)")
+            }
+            if let chapter {
+                chapterMenu(current: chapter)
+            }
+            if let segment {
+                HStack(spacing: Layout.chipSpacing / 2) {
+                    Circle().fill(segment.category.color).frame(width: 8, height: 8)
+                    Text(segment.category.title).font(.caption2.weight(.semibold))
+                }
+                .fixedSize()
+            }
+        }
+    }
+
+    private var fullscreenButton: some View {
+        Button {
+            Orientation.setFullscreen(!isFullscreen)
+        } label: {
+            Label {
+                Text(isFullscreen ? "Exit Full Screen" : "Full Screen")
+            } icon: {
+                Image(systemName: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            }
+        }
+        .buttonStyle(PlayerPressStyle())
+        .labelStyle(PlayerGlyphLabelStyle(size: 15))
+    }
+
+    private func progressBar(total: Double) -> some View {
+        ProgressBar(
+            progress: Binding(get: { isEditing ? position : clock.time / total }, set: { position = $0 }),
+            marks: chapters.dropFirst().map { $0.start / total },
+            highlights: segments.map { BarHighlight(id: $0.id, start: $0.range.lowerBound / total, end: min($0.range.upperBound / total, 1), color: $0.category.color) },
+            onEditingChanged: { editing in
+                if editing {
+                    position = clock.time / total
+                } else {
+                    player.seek(to: position * total)
+                }
+                isEditing = editing
+                onScrubbing(editing)
+            }
+        )
     }
 
     /// The frame under the finger, and its time on a pill. It follows the finger along the bar and stops at the edges.
