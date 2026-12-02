@@ -1133,34 +1133,7 @@ private struct PlayerControls: View {
 
     var body: some View {
         ZStack {
-            PlayerTouchSurface(
-                onTap: {
-                    guard panel == nil else { return setPanel(nil) }
-                    withAnimation(.easeOut(duration: 0.15)) { showsControls.toggle() }
-                    scheduleHide()
-                },
-                onDoubleTap: { isLeading in
-                    guard let tap = PlayerGesture.doubleTap(isLeading: isLeading, isLive: player.isLiveStream, liveDelay: player.liveDelay, previous: seekHint) else { return }
-                    switch tap.action {
-                    case .goLive: player.goLive()
-                    case .skip(let seconds): player.skip(by: seconds)
-                    }
-                    seekHint = tap.hint
-                },
-                onDragEnded: { translation in
-                    switch PlayerGesture.dragEnd(height: translation.height, hasPanel: panel != nil) {
-                    case .openUpNext: setPanel(.upNext)
-                    case .closePanel: setPanel(nil)
-                    case .exitFullscreen: Orientation.setFullscreen(false)
-                    case nil: break
-                    }
-                },
-                isDragEnabled: isFullscreen,
-                onPinch: { scale in
-                    if let fills = PlayerGesture.fillsScreen(afterPinch: scale, isFullscreen: isFullscreen) { fillsScreen = fills }
-                }
-            )
-            .ignoresSafeArea(edges: isFullscreen ? .all : [])
+            touchSurface
 
             // Under the controls, as on YouTube, so the cards never cover a button.
             if !showsControls && panel == nil && !router.endScreen.isEmpty {
@@ -1177,46 +1150,10 @@ private struct PlayerControls: View {
             }
             // Read with the size class, so it goes in the same frame the player leaves full screen.
             if let panel, isFullscreen {
-                Color.black.opacity(0.4)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                Group {
-                    switch panel {
-                    case .upNext: UpNextPanel { setPanel(nil) }
-                    case .sleepTimer: SleepTimerPanel(timer: sleepTimer) { setPanel(nil) }
-                    case .watchTogether: WatchTogetherPanel { setPanel(nil) }
-                    }
-                }
-                    .padding(.horizontal, Layout.cardSpacing)
-                    .padding(.top, Layout.rowSpacing)
-                    .padding(.bottom, Layout.rowSpacing)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                panelCard(panel)
             }
             if let seekHint {
-                VStack(spacing: Layout.cardSpacing) {
-                    Image(systemName: seekHint.goesLive ? "forward.end.fill" : seekHint.isLeading ? "gobackward.10" : "goforward.10")
-                        .font(.system(size: 28, weight: .semibold))
-                    if seekHint.goesLive {
-                        Text("Live")
-                            .font(.subheadline.weight(.bold))
-                    } else if seekHint.seconds > PlayerGesture.skipSeconds {
-                        Text("\(seekHint.isLeading ? "−" : "+")\(seekHint.seconds)")
-                            .font(.subheadline.weight(.bold).monospacedDigit())
-                    }
-                }
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.5), radius: 3)
-                    .frame(maxWidth: .infinity, alignment: seekHint.isLeading ? .leading : .trailing)
-                    .padding(.horizontal, 40)
-                    .allowsHitTesting(false)
-                    .id(seekHint.id)
-                    .task(id: seekHint.id) {
-                        try? await Task.sleep(for: .milliseconds(600))
-                        guard !Task.isCancelled else { return }
-                        self.seekHint = nil
-                    }
+                hintLabel(seekHint)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -1245,6 +1182,84 @@ private struct PlayerControls: View {
             try? await Task.sleep(for: Self.spinnerDelay)
             if !Task.isCancelled { showsSpinner = true }
         }
+    }
+
+    private var touchSurface: some View {
+        PlayerTouchSurface(
+            onTap: {
+                guard panel == nil else { return setPanel(nil) }
+                withAnimation(.easeOut(duration: 0.15)) { showsControls.toggle() }
+                scheduleHide()
+            },
+            onDoubleTap: { isLeading in
+                guard let tap = PlayerGesture.doubleTap(isLeading: isLeading, isLive: player.isLiveStream, liveDelay: player.liveDelay, previous: seekHint) else { return }
+                switch tap.action {
+                case .goLive: player.goLive()
+                case .skip(let seconds): player.skip(by: seconds)
+                }
+                seekHint = tap.hint
+            },
+            onDragEnded: { translation in
+                switch PlayerGesture.dragEnd(height: translation.height, hasPanel: panel != nil) {
+                case .openUpNext: setPanel(.upNext)
+                case .closePanel: setPanel(nil)
+                case .exitFullscreen: Orientation.setFullscreen(false)
+                case nil: break
+                }
+            },
+            isDragEnabled: isFullscreen,
+            onPinch: { scale in
+                if let fills = PlayerGesture.fillsScreen(afterPinch: scale, isFullscreen: isFullscreen) { fillsScreen = fills }
+            }
+        )
+        .ignoresSafeArea(edges: isFullscreen ? .all : [])
+    }
+
+    /// Full screen's floating card, over the dimmed video.
+    @ViewBuilder
+    private func panelCard(_ panel: Panel) -> some View {
+        Color.black.opacity(0.4)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        Group {
+            switch panel {
+            case .upNext: UpNextPanel { setPanel(nil) }
+            case .sleepTimer: SleepTimerPanel(timer: sleepTimer) { setPanel(nil) }
+            case .watchTogether: WatchTogetherPanel { setPanel(nil) }
+            }
+        }
+            .padding(.horizontal, Layout.cardSpacing)
+            .padding(.top, Layout.rowSpacing)
+            .padding(.bottom, Layout.rowSpacing)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+    }
+
+    /// The double tap's arrow and seconds.
+    private func hintLabel(_ seekHint: SeekHint) -> some View {
+        VStack(spacing: Layout.cardSpacing) {
+            Image(systemName: seekHint.goesLive ? "forward.end.fill" : seekHint.isLeading ? "gobackward.10" : "goforward.10")
+                .font(.system(size: 28, weight: .semibold))
+            if seekHint.goesLive {
+                Text("Live")
+                    .font(.subheadline.weight(.bold))
+            } else if seekHint.seconds > PlayerGesture.skipSeconds {
+                Text("\(seekHint.isLeading ? "−" : "+")\(seekHint.seconds)")
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+            }
+        }
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.5), radius: 3)
+            .frame(maxWidth: .infinity, alignment: seekHint.isLeading ? .leading : .trailing)
+            .padding(.horizontal, 40)
+            .allowsHitTesting(false)
+            .id(seekHint.id)
+            .task(id: seekHint.id) {
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                self.seekHint = nil
+            }
     }
 
     private var controls: some View {
