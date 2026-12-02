@@ -365,20 +365,29 @@ final class DownloadStore: ObservableObject {
         for (name, value) in options { mpv_set_option_string(mpv, name, value) }
         guard mpv_initialize(mpv) >= 0,
               ["loadfile", video.path].withUnsafeCArg({ mpv_command(mpv, $0) }) >= 0 else { return nil }
-        // The frame is ready once playback restarts at the start point.
-        let deadline = Date().addingTimeInterval(mpvFrameTimeout)
-        waiting: while Date() < deadline {
-            guard let event = mpv_wait_event(mpv, 1) else { continue }
-            switch event.pointee.event_id {
-            case MPV_EVENT_PLAYBACK_RESTART: break waiting
-            case MPV_EVENT_END_FILE, MPV_EVENT_SHUTDOWN: return nil
-            default: continue
-            }
-        }
+        guard waitForFrame(mpv) else { return nil }
         // "video" leaves out subtitles. The answer is bgr0: blue, green, red and an unused byte per pixel.
         var result = mpv_node()
         guard ["screenshot-raw", "video"].withUnsafeCArg({ mpv_command_ret(mpv, $0, &result) }) >= 0 else { return nil }
         defer { mpv_free_node_contents(&result) }
+        return image(fromRaw: result)
+    }
+
+    /// The frame is ready once playback restarts at the start point. False when the file ended first.
+    nonisolated private static func waitForFrame(_ mpv: OpaquePointer) -> Bool {
+        let deadline = Date().addingTimeInterval(mpvFrameTimeout)
+        while Date() < deadline {
+            guard let event = mpv_wait_event(mpv, 1) else { continue }
+            switch event.pointee.event_id {
+            case MPV_EVENT_PLAYBACK_RESTART: return true
+            case MPV_EVENT_END_FILE, MPV_EVENT_SHUTDOWN: return false
+            default: continue
+            }
+        }
+        return true
+    }
+
+    nonisolated private static func image(fromRaw result: mpv_node) -> CGImage? {
         guard result.format == MPV_FORMAT_NODE_MAP, let map = result.u.list?.pointee else { return nil }
         var width = 0, height = 0, stride = 0
         var pixels: Data?

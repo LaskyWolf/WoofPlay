@@ -19,37 +19,46 @@ struct TwitchAdFilter {
     /// The last live init section. An ad has its own, which mpv must never get.
     private var liveMap: String?
 
-    mutating func clean(_ playlist: String) -> Result {
+    /// What Twitch's playlist says, with the ad segments already left out.
+    private struct Parsed {
         var targetDuration = "6"
         var isFinished = false
         var adEnds: Date?
-        var pending: [String] = []
         var kept: [(map: String?, info: String, uri: String)] = []
         var newestIsAd = false
+    }
 
+    private static func parse(_ playlist: String) -> Parsed {
+        var parsed = Parsed()
+        var pending: [String] = []
         for line in playlist.split(whereSeparator: \.isNewline).map(String.init) {
             if line.hasPrefix("#EXT-X-TARGETDURATION:") {
-                targetDuration = String(line.dropFirst("#EXT-X-TARGETDURATION:".count))
+                parsed.targetDuration = String(line.dropFirst("#EXT-X-TARGETDURATION:".count))
             } else if line == "#EXT-X-ENDLIST" {
-                isFinished = true
+                parsed.isFinished = true
             } else if line.hasPrefix("#EXT-X-DATERANGE:"), line.contains("twitch-stitched-ad"),
                       let start = Twitch.attribute("START-DATE", in: line).flatMap(Self.date),
                       let duration = Twitch.attribute("DURATION", in: line).flatMap(Double.init) {
-                adEnds = max(adEnds ?? .distantPast, start.addingTimeInterval(duration))
+                parsed.adEnds = max(parsed.adEnds ?? .distantPast, start.addingTimeInterval(duration))
             } else if line.hasPrefix("#") {
                 pending.append(line)
             } else if !line.isEmpty {
                 let info = pending.last { $0.hasPrefix("#EXTINF:") } ?? "#EXTINF:2.000,live"
                 let map = pending.last { $0.hasPrefix("#EXT-X-MAP:") }
-                newestIsAd = !info.hasSuffix(",live")
-                if !newestIsAd {
-                    kept.append((map, info, line))
+                parsed.newestIsAd = !info.hasSuffix(",live")
+                if !parsed.newestIsAd {
+                    parsed.kept.append((map, info, line))
                 }
                 pending = []
             }
         }
+        return parsed
+    }
 
-        var lines = ["#EXTM3U", "#EXT-X-VERSION:6", "#EXT-X-TARGETDURATION:\(targetDuration)"]
+    mutating func clean(_ playlist: String) -> Result {
+        let parsed = Self.parse(playlist)
+        let kept = parsed.kept
+        var lines = ["#EXTM3U", "#EXT-X-VERSION:6", "#EXT-X-TARGETDURATION:\(parsed.targetDuration)"]
         var known: [String: Int] = [:]
         var emittedMap: String?
         for (index, segment) in kept.enumerated() {
@@ -71,8 +80,8 @@ struct TwitchAdFilter {
         }
         numbers = known
         if kept.isEmpty { lines.append("#EXT-X-MEDIA-SEQUENCE:\(nextNumber)") }
-        if isFinished { lines.append("#EXT-X-ENDLIST") }
-        return Result(playlist: lines.joined(separator: "\n") + "\n", segments: kept.count, isAd: newestIsAd, adEnds: newestIsAd ? adEnds : nil)
+        if parsed.isFinished { lines.append("#EXT-X-ENDLIST") }
+        return Result(playlist: lines.joined(separator: "\n") + "\n", segments: kept.count, isAd: parsed.newestIsAd, adEnds: parsed.newestIsAd ? parsed.adEnds : nil)
     }
 
     private static func date(_ text: String) -> Date? {

@@ -772,16 +772,7 @@ final class AccountHistory {
     /// Returns whether nothing is missing. If it stops early, what it read is kept, and the next one starts from the top.
     private func read(_ storage: String) async -> Bool {
         let today = Recap.calendar.startOfDay(for: Recap.now)
-        let known: Int
-        do {
-            // Days before a deletion aren't kept, so they aren't read either.
-            let cleared = try await WatchLog.shared.page(WatchLog.clearedWeek, in: storage).clearedAt
-            let completeOn = await WatchLog.shared.account(in: storage).completeOn ?? 0
-            known = max(cleared, completeOn)
-        } catch {
-            FileLog.shared.append("recap", "ERROR", "YouTube history wasn't read: \(error.localizedDescription)")
-            return false
-        }
+        guard let known = await knownUntil(in: storage) else { return false }
 
         var body: [String: Any] = ["browseId": YouTubeFeeds.history]
         var day: Date?
@@ -790,12 +781,7 @@ final class AccountHistory {
         var isComplete = false
         for number in 1...Self.maxPages {
             if number > 1 { try? await Task.sleep(for: Self.pause) }
-            // Checked again after the answer, because the account can change while waiting for it.
-            guard !Task.isCancelled, isOpen(storage),
-                  let json = try? await YouTubeAPI.post("browse", body: body, context: Self.requestContext),
-                  !Task.isCancelled, isOpen(storage),
-                  // An expired sign-in gets a guest's empty page, which would look like the end.
-                  JSON.first("loggedOut", in: json["responseContext"]) as? Bool != true else { break }
+            guard let json = await historyPage(body, in: storage) else { break }
             let previous = day
             let page = await offMain { Self.page(in: json, after: previous, today: today) }
             guard let oldest = page.day else { break }
@@ -817,6 +803,29 @@ final class AccountHistory {
         let result = day == nil ? "no days could be read" : isComplete ? "complete" : "stopped early"
         FileLog.shared.append("recap", "INFO", "YouTube history: \(total) videos, \(result)")
         return isComplete && isSaved
+    }
+
+    /// The day from which the history is already known. Nil when the saved history couldn't be read.
+    private func knownUntil(in storage: String) async -> Int? {
+        do {
+            // Days before a deletion aren't kept, so they aren't read either.
+            let cleared = try await WatchLog.shared.page(WatchLog.clearedWeek, in: storage).clearedAt
+            let completeOn = await WatchLog.shared.account(in: storage).completeOn ?? 0
+            return max(cleared, completeOn)
+        } catch {
+            FileLog.shared.append("recap", "ERROR", "YouTube history wasn't read: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    private func historyPage(_ body: [String: Any], in storage: String) async -> [String: Any]? {
+        // Checked again after the answer, because the account can change while waiting for it.
+        guard !Task.isCancelled, isOpen(storage),
+              let json = try? await YouTubeAPI.post("browse", body: body, context: Self.requestContext),
+              !Task.isCancelled, isOpen(storage),
+              // An expired sign-in gets a guest's empty page, which would look like the end.
+              JSON.first("loggedOut", in: json["responseContext"]) as? Bool != true else { return nil }
+        return json
     }
 
     private func save(_ watches: [Watch], completeOn: Int?, in storage: String) async -> Bool {

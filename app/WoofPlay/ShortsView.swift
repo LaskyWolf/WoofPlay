@@ -454,49 +454,66 @@ struct ShortsView: View {
     private func rail(_ video: YouTubeVideo) -> some View {
         let details = model.details
         let like = details.map(LikeState.init)
-        let isLiked = like?.isLiked ?? false
-        let isDisliked = like?.isDisliked ?? false
         return VStack(spacing: Layout.screenPadding) {
-            Button {
-                likeTaps += 1
-                router.run { try await model.setLike(like?.statusAfterLikeTap ?? "LIKE", video: video) }
-            } label: {
-                RailLabel(icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup", text: like?.likeText ?? "Like", isActive: isLiked, motion: isLiked ? .deflate : .like(emojis: VideoFlavor.emojis(for: video.title)), trigger: likeTaps)
-            }
-            .accessibilityLabel("Like")
-            .accessibilityAddTraits(isLiked ? .isSelected : [])
-            Button {
-                dislikeTaps += 1
-                router.run { try await model.setLike(like?.statusAfterDislikeTap ?? "DISLIKE", video: video) }
-            } label: {
-                RailLabel(icon: isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown", text: like?.dislikeText ?? "Dislike", isActive: isDisliked, motion: isDisliked ? .rise : .dislike, trigger: dislikeTaps)
-            }
-            .accessibilityLabel("Dislike")
-            .accessibilityAddTraits(isDisliked ? .isSelected : [])
-            if let url = URL(string: "https://www.youtube.com/shorts/\(video.videoId)") {
-                ShareLink(item: url) {
-                    RailLabel(icon: "square.and.arrow.up", text: "Share")
-                        .symbolEffect(.bounce.up.byLayer, value: shareTaps)
-                }
-                .simultaneousGesture(TapGesture().onEnded { shareTaps += 1 })
-                .accessibilityLabel("Share")
-            }
-            // Always shown, so it doesn't vanish and come back between Shorts. Taps wait for the channel's id.
-            let isSubscribed = details?.isSubscribed ?? false
-            let channelId = details?.channelId
-            Button {
-                guard let channelId else { return }
-                subscribeTaps += 1
-                SubscribeButton.set(!isSubscribed, channelId: channelId) { model.setSubscribed($0) }
-            } label: {
-                RailLabel(icon: isSubscribed ? "person.fill.checkmark" : "person.badge.plus", glassTint: isSubscribed ? nil : settings.accentColor, motion: isSubscribed ? .unsubscribed : .subscribed, trigger: subscribeTaps)
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .animation(reduceMotion ? nil : .snappy, value: isSubscribed)
-            .accessibilityLabel(isSubscribed ? "Unfollow" : "Follow")
-            .sensoryFeedback(.selection, trigger: isSubscribed)
+            likeButton(video, like: like)
+            dislikeButton(video, like: like)
+            shareButton(video)
+            followButton(details)
         }
         .buttonStyle(PlayerPressStyle())
+    }
+
+    private func likeButton(_ video: YouTubeVideo, like: LikeState?) -> some View {
+        let isLiked = like?.isLiked ?? false
+        return Button {
+            likeTaps += 1
+            router.run { try await model.setLike(like?.statusAfterLikeTap ?? "LIKE", video: video) }
+        } label: {
+            RailLabel(icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup", text: like?.likeText ?? "Like", isActive: isLiked, motion: isLiked ? .deflate : .like(emojis: VideoFlavor.emojis(for: video.title)), trigger: likeTaps)
+        }
+        .accessibilityLabel("Like")
+        .accessibilityAddTraits(isLiked ? .isSelected : [])
+    }
+
+    private func dislikeButton(_ video: YouTubeVideo, like: LikeState?) -> some View {
+        let isDisliked = like?.isDisliked ?? false
+        return Button {
+            dislikeTaps += 1
+            router.run { try await model.setLike(like?.statusAfterDislikeTap ?? "DISLIKE", video: video) }
+        } label: {
+            RailLabel(icon: isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown", text: like?.dislikeText ?? "Dislike", isActive: isDisliked, motion: isDisliked ? .rise : .dislike, trigger: dislikeTaps)
+        }
+        .accessibilityLabel("Dislike")
+        .accessibilityAddTraits(isDisliked ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func shareButton(_ video: YouTubeVideo) -> some View {
+        if let url = URL(string: "https://www.youtube.com/shorts/\(video.videoId)") {
+            ShareLink(item: url) {
+                RailLabel(icon: "square.and.arrow.up", text: "Share")
+                    .symbolEffect(.bounce.up.byLayer, value: shareTaps)
+            }
+            .simultaneousGesture(TapGesture().onEnded { shareTaps += 1 })
+            .accessibilityLabel("Share")
+        }
+    }
+
+    private func followButton(_ details: WatchDetails?) -> some View {
+        // Always shown, so it doesn't vanish and come back between Shorts. Taps wait for the channel's id.
+        let isSubscribed = details?.isSubscribed ?? false
+        let channelId = details?.channelId
+        return Button {
+            guard let channelId else { return }
+            subscribeTaps += 1
+            SubscribeButton.set(!isSubscribed, channelId: channelId) { model.setSubscribed($0) }
+        } label: {
+            RailLabel(icon: isSubscribed ? "person.fill.checkmark" : "person.badge.plus", glassTint: isSubscribed ? nil : settings.accentColor, motion: isSubscribed ? .unsubscribed : .subscribed, trigger: subscribeTaps)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .animation(reduceMotion ? nil : .snappy, value: isSubscribed)
+        .accessibilityLabel(isSubscribed ? "Unfollow" : "Follow")
+        .sensoryFeedback(.selection, trigger: isSubscribed)
     }
 }
 
