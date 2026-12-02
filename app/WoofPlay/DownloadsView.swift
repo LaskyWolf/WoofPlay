@@ -188,69 +188,10 @@ struct DownloadsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if store.items.isEmpty, store.active.isEmpty, store.waiting.isEmpty, torrents.jobs.isEmpty, store.importing == 0 {
-                    ContentUnavailableView {
-                        PupLabel(title: "No Downloads Yet", page: .downloads)
-                    } description: {
-                        Text("Long press a video and choose Download.")
-                    } actions: {
-                        NavigationLink { DownloadSettingsView() } label: { Text("Download Settings") }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .padding(.vertical, 48)
-                } else if verticalSizeClass != .compact || store.items.isEmpty {
-                    // In landscape the header sits in its own column instead.
-                    header
-                }
-                if store.importing > 0 {
-                    HStack(spacing: Layout.chipSpacing) {
-                        ProgressView()
-                        Text("Adding \(store.importing) \(store.importing == 1 ? "file" : "files")…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, Layout.screenPadding)
-                    .padding(.vertical, Layout.rowSpacing)
-                }
-                if !torrents.jobs.isEmpty {
-                    SectionTitle(title: "Torrents", count: torrents.jobs.count)
-                    ForEach(torrents.jobs) { job in
-                        TorrentRow(job: job, status: torrents.statuses[job.id]) { torrents.cancel(job) }
-                            .padding(.horizontal, Layout.screenPadding)
-                            .padding(.vertical, Layout.rowPadding)
-                    }
-                }
-                if !store.active.isEmpty || !store.waiting.isEmpty {
-                    SectionTitle(title: "Downloading", count: store.active.count + store.waiting.count)
-                    ForEach(store.active) { active in
-                        VStack(alignment: .leading, spacing: Layout.chipSpacing) {
-                            CompactVideoRow(video: active.video)
-                            HStack(spacing: Layout.chipSpacing) {
-                                ProgressView(value: active.fraction)
-                                Text("\(Int(active.fraction * 100))%")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.horizontal, Layout.screenPadding)
-                        .padding(.vertical, Layout.rowPadding)
-                    }
-                    ForEach(store.waiting, id: \.videoId) { video in
-                        VStack(alignment: .leading, spacing: Layout.chipSpacing) {
-                            CompactVideoRow(video: video)
-                            Text("Waiting")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, Layout.screenPadding)
-                        .padding(.vertical, Layout.rowPadding)
-                    }
-                    Button("Cancel All", systemImage: "xmark", role: .destructive) { store.cancelAll() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        .padding(.horizontal, Layout.screenPadding)
-                        .padding(.vertical, Layout.rowPadding)
-                }
+                emptyOrHeader
+                importingRow
+                torrentSection
+                downloadingSection
                 ForEach(store.items) { item in
                     VideoButton(video: item.video, isCompact: true)
                         .padding(.horizontal, Layout.screenPadding)
@@ -285,6 +226,85 @@ struct DownloadsView: View {
             Button("Remove All", role: .destructive) { store.deleteAll() }
         } message: {
             Text("This permanently deletes all saved videos from your device.")
+        }
+    }
+
+    @ViewBuilder
+    private var emptyOrHeader: some View {
+        if store.items.isEmpty, store.active.isEmpty, store.waiting.isEmpty, torrents.jobs.isEmpty, store.importing == 0 {
+            ContentUnavailableView {
+                PupLabel(title: "No Downloads Yet", page: .downloads)
+            } description: {
+                Text("Long press a video and choose Download.")
+            } actions: {
+                NavigationLink { DownloadSettingsView() } label: { Text("Download Settings") }
+                    .buttonStyle(.borderedProminent)
+            }
+            .padding(.vertical, 48)
+        } else if verticalSizeClass != .compact || store.items.isEmpty {
+            // In landscape the header sits in its own column instead.
+            header
+        }
+    }
+
+    @ViewBuilder
+    private var importingRow: some View {
+        if store.importing > 0 {
+            HStack(spacing: Layout.chipSpacing) {
+                ProgressView()
+                Text("Adding \(store.importing) \(store.importing == 1 ? "file" : "files")…")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, Layout.screenPadding)
+            .padding(.vertical, Layout.rowSpacing)
+        }
+    }
+
+    @ViewBuilder
+    private var torrentSection: some View {
+        if !torrents.jobs.isEmpty {
+            SectionTitle(title: "Torrents", count: torrents.jobs.count)
+            ForEach(torrents.jobs) { job in
+                TorrentRow(job: job, status: torrents.statuses[job.id]) { torrents.cancel(job) }
+                    .padding(.horizontal, Layout.screenPadding)
+                    .padding(.vertical, Layout.rowPadding)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var downloadingSection: some View {
+        if !store.active.isEmpty || !store.waiting.isEmpty {
+            SectionTitle(title: "Downloading", count: store.active.count + store.waiting.count)
+            ForEach(store.active) { active in
+                VStack(alignment: .leading, spacing: Layout.chipSpacing) {
+                    CompactVideoRow(video: active.video)
+                    HStack(spacing: Layout.chipSpacing) {
+                        ProgressView(value: active.fraction)
+                        Text("\(Int(active.fraction * 100))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, Layout.screenPadding)
+                .padding(.vertical, Layout.rowPadding)
+            }
+            ForEach(store.waiting, id: \.videoId) { video in
+                VStack(alignment: .leading, spacing: Layout.chipSpacing) {
+                    CompactVideoRow(video: video)
+                    Text("Waiting")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, Layout.screenPadding)
+                .padding(.vertical, Layout.rowPadding)
+            }
+            Button("Cancel All", systemImage: "xmark", role: .destructive) { store.cancelAll() }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .padding(.horizontal, Layout.screenPadding)
+                .padding(.vertical, Layout.rowPadding)
         }
     }
 
