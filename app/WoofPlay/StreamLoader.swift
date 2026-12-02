@@ -261,7 +261,6 @@ enum StreamLoader {
     /// `StreamFallback.resolveVideo` returns a 360p combined stream whenever one
     /// exists, so this looks for separate video and audio first.
     private static func resolve(videoId: String, maxHeight: Int) async throws -> LoadedStream {
-        let tube = InnerTubeClient.woofplay
         var providers = StreamResolveProviders.live
         providers.poTokenProvider = { id in
             try? await PoTokenGenerator.shared.generate(videoId: id, sessionId: sessionId)
@@ -272,41 +271,14 @@ enum StreamLoader {
         var needsRenewal = false
         for client in directClients {
             do {
-                let timestamp = client.useSignatureTimestamp ? await providers.signatureTimestamp?() : nil
-                let token = client.useWebPoTokens ? await providers.poTokenProvider?(videoId) : nil
-                let response: PlayerResponse = try await tube.playerResponse(
-                    videoId: videoId,
-                    client: client,
-                    options: PlayerRequestOptions(signatureTimestamp: timestamp, poToken: token?.playerRequestPoToken)
-                )
-                guard response.isPlayable, let data = response.streamingData else {
-                    let status = response.playabilityStatus
-                    if isBotCheck(status: status?.status, reason: status?.reason) { needsRenewal = true }
-                    attempts.append("\(client.clientName): \(status?.reason ?? status?.status ?? "no streams")")
-                    continue
-                }
-                let captions = YouTubeWatchParser.captionTracks(from: response)
-                let details = response.videoDetails
-                // A live stream has no length, and mpv can only play it through HLS.
-                if details?.lengthSeconds == "0" {
-                    isLive = true
-                    guard let hls = data.hlsManifestUrl else {
-                        attempts.append("\(client.clientName): live, but no HLS address")
-                        continue
-                    }
-                    return LoadedStream(url: hls, summary: "\(client.clientName) · Live HLS", captions: captions, isLive: true, title: details?.title, channelTitle: details?.author, channelId: details?.channelId)
-                }
-                let formats = (data.formats ?? []) + (data.adaptiveFormats ?? [])
-                if let stream = await directPair(
-                    formats, response: response, client: client, maxHeight: maxHeight,
-                    token: token, providers: providers, captions: captions
-                ) {
+                switch try await attempt(client, videoId: videoId, maxHeight: maxHeight, providers: providers) {
+                case .played(let stream):
                     return stream
+                case .failed(let reason, let wasLive, let wasBotCheck):
+                    attempts.append("\(client.clientName): \(reason)")
+                    isLive = isLive || wasLive
+                    needsRenewal = needsRenewal || wasBotCheck
                 }
-                if let hls = data.hlsManifestUrl {
-                    return LoadedStream(url: hls, summary: "\(client.clientName) · HLS", captions: captions, title: details?.title, channelTitle: details?.author, channelId: details?.channelId)
-                }
-                attempts.append("\(client.clientName): no direct streams")
             } catch {
                 attempts.append("\(client.clientName): \(error.localizedDescription)")
             }
@@ -322,21 +294,71 @@ enum StreamLoader {
             attempts.append("WEB SABR: \(error.localizedDescription)")
         }
 
-        // Web clients return encrypted URLs. This path decrypts them, but only gives a combined stream.
         do {
-            let request = StreamResolveRequest(videoId: videoId, chain: fallbackChain)
-            let result = try await StreamFallback.resolveFirstValid(request, using: tube, providers: providers)
-            // This path carries no captions, so they come from a plain player request.
-            let captionTracks = await captions(videoId: videoId)
-            return LoadedStream(
-                url: result.muxedStreamUrl ?? result.streamUrl,
-                summary: "\(result.clientName) · \(result.muxedHeight ?? 0)p combined",
-                captions: captionTracks
-            )
+            return try await combinedFallback(videoId: videoId, providers: providers)
         } catch {
             attempts.append("Fallback: \(error.localizedDescription)")
             throw StreamFailure(attempts: attempts, needsRenewal: needsRenewal)
         }
+    }
+
+    /// What one client gave: a stream, or why not.
+    private enum Attempt {
+        case played(LoadedStream)
+        case failed(String, isLive: Bool = false, isBotCheck: Bool = false)
+    }
+
+    private static func attempt(
+        _ client: YouTubeClient, videoId: String, maxHeight: Int, providers: StreamResolveProviders
+    ) async throws -> Attempt {
+        let timestamp = client.useSignatureTimestamp ? await providers.signatureTimestamp?() : nil
+        let token = client.useWebPoTokens ? await providers.poTokenProvider?(videoId) : nil
+        let response: PlayerResponse = try await InnerTubeClient.woofplay.playerResponse(
+            videoId: videoId,
+            client: client,
+            options: PlayerRequestOptions(signatureTimestamp: timestamp, poToken: token?.playerRequestPoToken)
+        )
+        guard response.isPlayable, let data = response.streamingData else {
+            let status = response.playabilityStatus
+            return .failed(status?.reason ?? status?.status ?? "no streams", isBotCheck: isBotCheck(status: status?.status, reason: status?.reason))
+        }
+        return await stream(from: response, data: data, client: client, maxHeight: maxHeight, token: token, providers: providers)
+    }
+
+    /// Live HLS, separate video and audio files, or ordinary HLS, in that order.
+    private static func stream(
+        from response: PlayerResponse, data: StreamingData, client: YouTubeClient, maxHeight: Int,
+        token: PoTokenResult?, providers: StreamResolveProviders
+    ) async -> Attempt {
+        let captions = YouTubeWatchParser.captionTracks(from: response)
+        let details = response.videoDetails
+        // A live stream has no length, and mpv can only play it through HLS.
+        if details?.lengthSeconds == "0" {
+            guard let hls = data.hlsManifestUrl else { return .failed("live, but no HLS address", isLive: true) }
+            return .played(LoadedStream(url: hls, summary: "\(client.clientName) · Live HLS", captions: captions, isLive: true, title: details?.title, channelTitle: details?.author, channelId: details?.channelId))
+        }
+        let formats = (data.formats ?? []) + (data.adaptiveFormats ?? [])
+        if let stream = await directPair(
+            formats, response: response, client: client, maxHeight: maxHeight,
+            token: token, providers: providers, captions: captions
+        ) {
+            return .played(stream)
+        }
+        guard let hls = data.hlsManifestUrl else { return .failed("no direct streams") }
+        return .played(LoadedStream(url: hls, summary: "\(client.clientName) · HLS", captions: captions, title: details?.title, channelTitle: details?.author, channelId: details?.channelId))
+    }
+
+    /// Web clients return encrypted URLs. This path decrypts them, but only gives a combined stream.
+    private static func combinedFallback(videoId: String, providers: StreamResolveProviders) async throws -> LoadedStream {
+        let request = StreamResolveRequest(videoId: videoId, chain: fallbackChain)
+        let result = try await StreamFallback.resolveFirstValid(request, using: InnerTubeClient.woofplay, providers: providers)
+        // This path carries no captions, so they come from a plain player request.
+        let captionTracks = await captions(videoId: videoId)
+        return LoadedStream(
+            url: result.muxedStreamUrl ?? result.streamUrl,
+            summary: "\(result.clientName) · \(result.muxedHeight ?? 0)p combined",
+            captions: captionTracks
+        )
     }
 
     /// The bot check comes as LOGIN_REQUIRED in every language; the words cover the TV client's reload.
@@ -387,49 +409,16 @@ enum StreamLoader {
         let videoToken = try? await PoTokenGenerator.shared.generate(videoId: videoId, sessionId: nil).streamingDataPoToken
         let timestamp = await providers.signatureTimestamp?()
         let json = try await tube.player(videoId: videoId, client: .web, options: PlayerRequestOptions(signatureTimestamp: timestamp, poToken: videoToken))
-        let playability = json["playabilityStatus"] as? [String: Any]
-        guard playability?["status"] as? String == "OK" else {
-            throw SABRError(playability?["reason"] as? String ?? playability?["status"] as? String ?? "not playable")
-        }
-        let streaming = json["streamingData"] as? [String: Any]
-        let ustreamer = (((json["playerConfig"] as? [String: Any])?["mediaCommonConfig"] as? [String: Any])?["mediaUstreamerRequestConfig"] as? [String: Any])?["videoPlaybackUstreamerConfig"] as? String
-        guard let address = streaming?["serverAbrStreamingUrl"] as? String,
-              let config = ustreamer.flatMap(Data.init(base64URL:)) else {
-            throw SABRError("no SABR address")
-        }
-        let formats = (streaming?["adaptiveFormats"] as? [[String: Any]] ?? []).compactMap(SABRFormat.init(json:))
-        guard let video = formats
-                .filter({ $0.mimeType.hasPrefix("video/mp4") && isHardwareDecoded($0.codec) && $0.shortSide <= maxHeight })
-                .max(by: { ($0.shortSide, $0.bitrate) < ($1.shortSide, $1.bitrate) }),
-              let audio = preferredStability(formats.filter { $0.mimeType.hasPrefix("audio/mp4") && $0.isDefaultAudio })
-                .max(by: { $0.bitrate < $1.bitrate }) else {
-            throw SABRError("no H.264 or AV1 video, or no AAC audio")
-        }
-
-        // The address carries the same "n" challenge as ordinary ones; the decipher step solves it when given no signature.
-        var url = address.replacingOccurrences(of: ".c.youtube.com/videoplayback", with: ".googlevideo.com/videoplayback")
-        if let decipher = providers.cipherURL, let playerJs = providers.playerJs,
-           let encoded = url.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-           let solved = try? await decipher("url=" + encoded, playerJs()) {
-            url = solved
-        }
-
-        // Without the video binding, a signed-in token is bound to the account, a guest's to the visitor.
-        let auth = await tube.currentAuth()
-        let otherToken: (@Sendable () async -> Data?)? = (auth.dataSyncId ?? auth.visitorData).map { binding in
-            {
-                let token = try? await PoTokenGenerator.shared.generate(videoId: binding, sessionId: nil).streamingDataPoToken
-                return token.flatMap(Data.init(base64URL:))
-            }
-        }
+        let (address, config, streaming) = try sabrAddress(in: json)
+        let (video, audio) = try sabrPair(streaming["adaptiveFormats"] as? [[String: Any]] ?? [], maxHeight: maxHeight)
         let session = SABRSession(
             video: video,
             audio: audio,
-            url: url,
+            url: await solved(address, providers: providers),
             ustreamerConfig: config,
             language: Locale.current.language.languageCode?.identifier ?? "en",
             poToken: videoToken.flatMap(Data.init(base64URL:)),
-            otherToken: otherToken
+            otherToken: await accountToken()
         )
         guard let videoTrack = SABRTrack(format: video, initSegment: try await session.initSegment(of: video)),
               let audioTrack = SABRTrack(format: audio, initSegment: try await session.initSegment(of: audio)) else {
@@ -448,6 +437,54 @@ enum StreamLoader {
             sabr: media,
             storyboard: JSON.string("spec", in: json["storyboards"]).flatMap(Storyboard.init(spec:))
         )
+    }
+
+    /// Where to ask for segments, the config each request repeats, and the streaming data around them.
+    private static func sabrAddress(in json: [String: Any]) throws -> (String, Data, [String: Any]) {
+        let playability = json["playabilityStatus"] as? [String: Any]
+        guard playability?["status"] as? String == "OK" else {
+            throw SABRError(playability?["reason"] as? String ?? playability?["status"] as? String ?? "not playable")
+        }
+        let streaming = json["streamingData"] as? [String: Any] ?? [:]
+        let ustreamer = (((json["playerConfig"] as? [String: Any])?["mediaCommonConfig"] as? [String: Any])?["mediaUstreamerRequestConfig"] as? [String: Any])?["videoPlaybackUstreamerConfig"] as? String
+        guard let address = streaming["serverAbrStreamingUrl"] as? String,
+              let config = ustreamer.flatMap(Data.init(base64URL:)) else {
+            throw SABRError("no SABR address")
+        }
+        return (address, config, streaming)
+    }
+
+    /// The best H.264 or AV1 video up to `maxHeight`, and the best AAC audio.
+    private static func sabrPair(_ json: [[String: Any]], maxHeight: Int) throws -> (SABRFormat, SABRFormat) {
+        let formats = json.compactMap(SABRFormat.init(json:))
+        guard let video = formats
+                .filter({ $0.mimeType.hasPrefix("video/mp4") && isHardwareDecoded($0.codec) && $0.shortSide <= maxHeight })
+                .max(by: { ($0.shortSide, $0.bitrate) < ($1.shortSide, $1.bitrate) }),
+              let audio = preferredStability(formats.filter { $0.mimeType.hasPrefix("audio/mp4") && $0.isDefaultAudio })
+                .max(by: { $0.bitrate < $1.bitrate }) else {
+            throw SABRError("no H.264 or AV1 video, or no AAC audio")
+        }
+        return (video, audio)
+    }
+
+    /// The address carries the same "n" challenge as ordinary ones; the decipher step solves it when given no signature.
+    private static func solved(_ address: String, providers: StreamResolveProviders) async -> String {
+        let url = address.replacingOccurrences(of: ".c.youtube.com/videoplayback", with: ".googlevideo.com/videoplayback")
+        guard let decipher = providers.cipherURL, let playerJs = providers.playerJs,
+              let encoded = url.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+              let solved = try? await decipher("url=" + encoded, playerJs()) else { return url }
+        return solved
+    }
+
+    /// Without the video binding, a signed-in token is bound to the account, a guest's to the visitor.
+    private static func accountToken() async -> (@Sendable () async -> Data?)? {
+        let auth = await InnerTubeClient.woofplay.currentAuth()
+        return (auth.dataSyncId ?? auth.visitorData).map { binding in
+            {
+                let token = try? await PoTokenGenerator.shared.generate(videoId: binding, sessionId: nil).streamingDataPoToken
+                return token.flatMap(Data.init(base64URL:))
+            }
+        }
     }
 }
 
