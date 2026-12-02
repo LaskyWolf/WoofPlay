@@ -214,13 +214,7 @@ final class DownloadStore: ObservableObject {
     private func dropCurrentWork(deletingFiles: Bool) {
         generation += 1
         if job != nil || starting != nil { DownloadSession.shared.cancelAll() }
-        if deletingFiles, let job {
-            for chunk in job.chunks { try? FileManager.default.removeItem(at: Self.folder.appending(path: chunk.name)) }
-            for file in [job.videoFile, job.audioFile] where !items.contains(where: { $0.videoFile == file || $0.audioFile == file }) {
-                try? FileManager.default.removeItem(at: Self.folder.appending(path: file))
-                try? FileManager.default.removeItem(at: Self.folder.appending(path: file + Self.joiningSuffix))
-            }
-        }
+        if deletingFiles, let job { deleteFiles(of: job) }
         job = nil
         starting = nil
         isJoining = false
@@ -229,6 +223,15 @@ final class DownloadStore: ObservableObject {
         retries = [:]
         for waiter in waiters.values { waiter.resume(throwing: CancellationError()) }
         waiters = [:]
+    }
+
+    /// The job's chunks, and its video and audio files unless a saved download shares them.
+    private func deleteFiles(of job: Job) {
+        for chunk in job.chunks { try? FileManager.default.removeItem(at: Self.folder.appending(path: chunk.name)) }
+        for file in [job.videoFile, job.audioFile] where !items.contains(where: { $0.videoFile == file || $0.audioFile == file }) {
+            try? FileManager.default.removeItem(at: Self.folder.appending(path: file))
+            try? FileManager.default.removeItem(at: Self.folder.appending(path: file + Self.joiningSuffix))
+        }
     }
 
     /// Another account's job stays in its own folder, and carries on when that account comes back.
