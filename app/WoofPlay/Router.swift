@@ -218,12 +218,7 @@ final class Router {
         }
         // The video already playing only comes back into view, unless it failed or finished.
         if video.videoId == current?.videoId, loadError == nil, !player.hasEnded {
-            channelRoute = nil
-            hashtagRoute = nil
-            if expand {
-                if !isExpanded { zoomSource = video.videoId }
-                isExpanded = true
-            }
+            showWatchPage(of: video, expand: expand)
             return
         }
         closeShorts()
@@ -234,13 +229,33 @@ final class Router {
         }
         current = video
         liveChatToken = nil
+        showWatchPage(of: video, expand: expand)
+        updateAutomaticWindow()
+        clearVideoState()
+        player.expectedDuration = Double(video.durationSeconds ?? 0)
+        player.prepareForNewVideo()
+        // The frame taken above belongs to the previous video.
+        stillFrame = nil
+        startStream(videoId: video.videoId, start: time ?? WatchPositions.start(for: video), isNewPlayback: true)
+        player.isLiveStream = video.isLive
+        // Twitch has no YouTube details, comments or SponsorBlock segments.
+        guard !isTwitch else { return }
+        Task { await loadDetails(videoId: video.videoId) }
+        loadSponsorSegments(for: video)
+    }
+
+    /// Closes the pages over the video, and opens it full size when `expand`.
+    private func showWatchPage(of video: YouTubeVideo, expand: Bool) {
         channelRoute = nil
         hashtagRoute = nil
         if expand {
             if !isExpanded { zoomSource = video.videoId }
             isExpanded = true
         }
-        updateAutomaticWindow()
+    }
+
+    /// Forgets what belonged to the previous video.
+    private func clearVideoState() {
         details = nil
         detailsUnavailable = false
         audioTracks = []
@@ -252,20 +267,13 @@ final class Router {
         sponsorSegments = []
         offeredSegment = nil
         skippedSegments = []
-        player.expectedDuration = Double(video.durationSeconds ?? 0)
-        player.prepareForNewVideo()
-        // The frame taken above belongs to the previous video.
-        stillFrame = nil
-        startStream(videoId: video.videoId, start: time ?? WatchPositions.start(for: video), isNewPlayback: true)
-        player.isLiveStream = video.isLive
-        // Twitch has no YouTube details, comments or SponsorBlock segments.
-        guard !isTwitch else { return }
-        Task { await loadDetails(videoId: video.videoId) }
-        if usesSponsorBlock, !SearchSettings.isIncognito {
-            Task {
-                let segments = await SponsorBlock.segments(videoId: video.videoId)
-                if current?.videoId == video.videoId { sponsorSegments = segments }
-            }
+    }
+
+    private func loadSponsorSegments(for video: YouTubeVideo) {
+        guard usesSponsorBlock, !SearchSettings.isIncognito else { return }
+        Task {
+            let segments = await SponsorBlock.segments(videoId: video.videoId)
+            if current?.videoId == video.videoId { sponsorSegments = segments }
         }
     }
 
