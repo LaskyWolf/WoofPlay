@@ -413,26 +413,12 @@ final class SignalCatchGame {
         let centre = CGPoint(x: lerp(startX, homeX, near), y: lerp(headY, homeY, near))
         let scale = lerp(Self.pupScale, fullScale, near)
 
-        // flip: 0 hanging, 1 flipped up with the tip at the nose
-        var flip = 0.0, lick = -1
-        for (index, start) in Self.licks.enumerated() {
-            let k = (t - start) / Self.lickTime
-            if k >= 0, k <= 1 { flip = sin(k * .pi); lick = index }
-        }
-        var tilt = 0.0
-        for (index, start) in Self.licks.enumerated() {
-            let lean = ease((t - start + Self.tiltIn) / Self.tiltIn) * (1 - ease((t - start - Self.lickTime) / Self.tiltOut))
-            tilt += (index.isMultiple(of: 2) ? 1 : -1) * Self.tilt * lean
-        }
+        let (flip, lick) = lickState(at: t)
+        let tilt = headTilt(at: t)
         // The tongue tip, turned with the head
         let reach = (11 + lerp(Self.mouthY + Self.tongueDrop, Self.tuckY, flip)) * scale
         let tip = CGPoint(x: centre.x - sin(tilt) * reach, y: centre.y + cos(tilt) * reach)
-        if lick >= 0, flip > 0.2 {
-            while smears.count <= lick { smears.append(nil) }
-            if smears[lick] == nil { smears[lick] = Smear(points: [], born: time) }
-            smears[lick]?.points.append(tip)
-            smears[lick]?.born = time
-        }
+        if lick >= 0, flip > 0.2 { smear(lick, at: tip, time: time) }
 
         var front = context
         front.translateBy(x: centre.x, y: centre.y)
@@ -453,8 +439,44 @@ final class SignalCatchGame {
         let brush = PupBrush(context: face)
         // Each lick squeezes its eyes shut and leans its ears out.
         brush.drawFrontHead(eye: flip > 0.1 ? .smiling : .open, earTurn: 6 * flip)
+        drawCheeks(with: brush)
+        drawMouthAndTongue(with: brush, flip: flip, time: time)
+        // On top, so the tongue's tip tucks under it
+        brush.oval(0, -8.7, 3.6, 2.6, PupShape.nose)
+        drawSmears(in: context, time: time)
+    }
+
+    /// flip: 0 hanging, 1 flipped up with the tip at the nose. lick: which lick is on, or -1 between licks.
+    private func lickState(at t: Double) -> (flip: Double, lick: Int) {
+        var flip = 0.0, lick = -1
+        for (index, start) in Self.licks.enumerated() {
+            let k = (t - start) / Self.lickTime
+            if k >= 0, k <= 1 { flip = sin(k * .pi); lick = index }
+        }
+        return (flip, lick)
+    }
+
+    /// The head leans into each lick, one side then the other.
+    private func headTilt(at t: Double) -> Double {
+        var tilt = 0.0
+        for (index, start) in Self.licks.enumerated() {
+            let lean = ease((t - start + Self.tiltIn) / Self.tiltIn) * (1 - ease((t - start - Self.lickTime) / Self.tiltOut))
+            tilt += (index.isMultiple(of: 2) ? 1 : -1) * Self.tilt * lean
+        }
+        return tilt
+    }
+
+    /// Each lick leaves its own smear on the glass.
+    private func smear(_ lick: Int, at tip: CGPoint, time: Double) {
+        while smears.count <= lick { smears.append(nil) }
+        if smears[lick] == nil { smears[lick] = Smear(points: [], born: time) }
+        smears[lick]?.points.append(tip)
+        smears[lick]?.born = time
+    }
+
+    /// Full red cheeks with /// on them.
+    private func drawCheeks(with brush: PupBrush) {
         for x in [-11.4, 11.4] {
-            // Full red cheeks with /// on them
             let y = -8.6
             brush.oval(x, y, 2.3, 1.5, Color(hex: 0xff7f8f))
             var hatch = Path()
@@ -463,10 +485,6 @@ final class SignalCatchGame {
             }
             brush.line(hatch, Color(hex: 0xd63052), width: 0.36)
         }
-        drawMouthAndTongue(with: brush, flip: flip, time: time)
-        // On top, so the tongue's tip tucks under it
-        brush.oval(0, -8.7, 3.6, 2.6, PupShape.nose)
-        drawSmears(in: context, time: time)
     }
 
     /// Where the two curves of the mouth meet, how far the tongue hangs below them, and how high its tip goes in a lick.
