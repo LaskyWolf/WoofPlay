@@ -651,6 +651,10 @@ final class Router {
         guard let current, current.twitchLogin == nil, player.duration > 0 else { return }
         WatchPositions.save(videoId: current.videoId, time: time, duration: player.duration)
         watchReporter?.tick(time)
+        handleSponsorSegments(at: time)
+    }
+
+    private func handleSponsorSegments(at time: Double) {
         // A Watch Together guest follows the host, whose skips arrive as seeks.
         let active = usesSponsorBlock && !WatchTogether.shared.isGuest ? sponsorSegments.filter { $0.range.contains(time) && !skippedSegments.contains($0.id) } : []
         if let segment = active.first(where: { $0.category.action == .skip }) {
@@ -707,40 +711,49 @@ final class Router {
             watchTimer?.save()
             watchTimer = WatchTimer()
         }
+        guard !startedTwitch(videoId: videoId, start: start) else { return }
+        if isNewPlayback {
+            watchReporter?.finish()
+            watchReporter = WatchReporter(videoId: videoId)
+        }
+        loadTask = Task { await loadStream(videoId: videoId, start: start, isNewPlayback: isNewPlayback) }
+    }
+
+    /// Plays a Twitch channel or past broadcast, which YouTube's watch report doesn't cover. False for anything else.
+    private func startedTwitch(videoId: String, start: Double) -> Bool {
         if let login = Twitch.login(inVideoId: videoId) {
             watchReporter?.finish()
             watchReporter = nil
             startTwitch(login)
-            return
+            return true
         }
         if Twitch.isTwitch(videoId) {
             watchReporter?.finish()
             watchReporter = nil
             startTwitchMedia(videoId: videoId, start: start)
+            return true
+        }
+        return false
+    }
+
+    /// A download plays from the phone. Anything else is looked up first.
+    private func loadStream(videoId: String, start: Double, isNewPlayback: Bool) async {
+        if let local = DownloadStore.shared.stream(videoId: videoId) {
+            await playDownloaded(local, videoId: videoId, start: start, isNewPlayback: isNewPlayback)
             return
         }
-        if isNewPlayback {
-            watchReporter?.finish()
-            watchReporter = WatchReporter(videoId: videoId)
-        }
-        loadTask = Task {
-            if let local = DownloadStore.shared.stream(videoId: videoId) {
-                await playDownloaded(local, videoId: videoId, start: start, isNewPlayback: isNewPlayback)
-                return
-            }
-            do {
-                let started = Date()
-                let stream = try await StreamLoader.load(videoId: videoId, maxHeight: maxHeight)
-                player.note("Stream found in \(Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(1)))) s")
-                guard !Task.isCancelled else { return }
-                await playStream(stream, videoId: videoId, start: start, isNewPlayback: isNewPlayback)
-            } catch {
-                guard !Task.isCancelled else { return }
-                let membersOnly = await YouTubeAPI.isMembersOnly(videoId: videoId)
-                guard !Task.isCancelled else { return }
-                isMembersOnly = membersOnly
-                loadError = error.localizedDescription
-            }
+        do {
+            let started = Date()
+            let stream = try await StreamLoader.load(videoId: videoId, maxHeight: maxHeight)
+            player.note("Stream found in \(Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(1)))) s")
+            guard !Task.isCancelled else { return }
+            await playStream(stream, videoId: videoId, start: start, isNewPlayback: isNewPlayback)
+        } catch {
+            guard !Task.isCancelled else { return }
+            let membersOnly = await YouTubeAPI.isMembersOnly(videoId: videoId)
+            guard !Task.isCancelled else { return }
+            isMembersOnly = membersOnly
+            loadError = error.localizedDescription
         }
     }
 
@@ -789,18 +802,28 @@ final class Router {
             endScreen = cards
         }
         if let client = stream.client {
-            let extras = await StreamLoader.extras(videoId: videoId, client: client)
+            await loadAudioTracks(videoId: videoId, client: client)
             guard !Task.isCancelled else { return }
-            audioTracks = extras.tracks
-            if selectedAudioTrack == nil { selectedAudioTrack = extras.tracks.first(where: \.isOriginal)?.id }
-            storyboard = extras.storyboard
         }
+        await loadStoryboard(stream, videoId: videoId)
+    }
+
+    /// The audio tracks and preview sheets the stream's client reports.
+    private func loadAudioTracks(videoId: String, client: YouTubeClient) async {
+        let extras = await StreamLoader.extras(videoId: videoId, client: client)
+        guard !Task.isCancelled else { return }
+        audioTracks = extras.tracks
+        if selectedAudioTrack == nil { selectedAudioTrack = extras.tracks.first(where: \.isOriginal)?.id }
+        storyboard = extras.storyboard
+    }
+
+    /// Preview sheets from the stream, or looked up on their own when it had none.
+    private func loadStoryboard(_ stream: LoadedStream, videoId: String) async {
         if storyboard == nil { storyboard = stream.storyboard }
-        if storyboard == nil, !stream.isLive {
-            let found = await StreamLoader.storyboard(videoId: videoId)
-            guard !Task.isCancelled else { return }
-            storyboard = found
-        }
+        guard storyboard == nil, !stream.isLive else { return }
+        let found = await StreamLoader.storyboard(videoId: videoId)
+        guard !Task.isCancelled else { return }
+        storyboard = found
     }
 
     /// A Twitch past broadcast or clip: played straight from Twitch, and sought like a video.
@@ -863,12 +886,7 @@ final class Router {
     private func loadDetails(videoId: String) async {
         // A file from the phone has no YouTube page: the watch page shows just its title.
         if videoId.hasPrefix(DownloadStore.localPrefix) { detailsUnavailable = true; return }
-        let fetched = try? await InnerTubeClient.woofplay.next(videoId: videoId)
-        if let fetched { await DownloadStore.shared.keepDetails(fetched, of: videoId) }
-        // A saved video keeps its details for when there's no connection.
-        var saved: [String: Any]?
-        if fetched == nil { saved = await DownloadStore.shared.savedDetails(of: videoId) }
-        guard let json = fetched ?? saved else {
+        guard let json = await detailsJSON(videoId: videoId) else {
             if current?.videoId == videoId { detailsUnavailable = true }
             return
         }
@@ -885,6 +903,20 @@ final class Router {
             updateNowPlaying()
         }
         liveChatToken = chatToken
+        await loadDetailExtras(loaded, videoId: videoId)
+    }
+
+    /// YouTube's watch page, or the copy a download saved for when there's no connection.
+    private func detailsJSON(videoId: String) async -> [String: Any]? {
+        if let fetched = try? await InnerTubeClient.woofplay.next(videoId: videoId) {
+            await DownloadStore.shared.keepDetails(fetched, of: videoId)
+            return fetched
+        }
+        return await DownloadStore.shared.savedDetails(of: videoId)
+    }
+
+    /// The dislike count, the top comment and whether the video is in Watch Later.
+    private func loadDetailExtras(_ loaded: WatchDetails, videoId: String) async {
         async let dislikes = DislikeCounts.fetch(videoId: videoId)
         async let comment = CommentsPage.topComment(token: loaded.commentsToken)
         async let options = PlaylistActions.options(for: [videoId])
