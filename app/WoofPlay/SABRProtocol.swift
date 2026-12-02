@@ -149,7 +149,7 @@ enum UMP {
     static func varint(_ bytes: [UInt8], at index: Int) -> (value: Int, length: Int)? {
         guard index < bytes.count else { return nil }
         let first = Int(bytes[index])
-        let length = first < 0x80 ? 1 : first < 0xC0 ? 2 : first < 0xE0 ? 3 : first < 0xF0 ? 4 : 5
+        let length = byteCount(first: first)
         guard index + length <= bytes.count else { return nil }
         let rest = bytes[index + 1..<index + length].map(Int.init)
         switch length {
@@ -158,6 +158,17 @@ enum UMP {
         case 3: return ((first & 0x1F) | rest[0] << 5 | rest[1] << 13, 3)
         case 4: return ((first & 0x0F) | rest[0] << 4 | rest[1] << 12 | rest[2] << 20, 4)
         default: return (rest[0] | rest[1] << 8 | rest[2] << 16 | rest[3] << 24, 5)
+        }
+    }
+
+    /// How many bytes a number takes, counting the first.
+    private static func byteCount(first: Int) -> Int {
+        switch first {
+        case ..<0x80: 1
+        case ..<0xC0: 2
+        case ..<0xE0: 3
+        case ..<0xF0: 4
+        default: 5
         }
     }
 
@@ -179,6 +190,7 @@ enum UMP {
         assert(varint([0x05], at: 0)?.value == 5)
         assert(varint([0x81, 0x02], at: 0)?.value == 1 | 2 << 6 && varint([0x81, 0x02], at: 0)?.length == 2)
         assert(varint([0xF0, 0x01, 0x00, 0x00, 0x00], at: 0)?.value == 1)
+        assert([0x7F, 0x80, 0xBF, 0xC0, 0xDF, 0xE0, 0xEF, 0xF0, 0xFF].map { byteCount(first: $0) } == [1, 2, 2, 3, 3, 4, 4, 5, 5])
         let body: [UInt8] = [20, 2, 0xAA, 0xBB, 21, 1, 0xCC]
         let read = parts(Data(body))
         assert(read.map(\.type) == [20, 21] && read[0].payload == Data([0xAA, 0xBB]) && read[1].payload == Data([0xCC]))
