@@ -313,18 +313,26 @@ struct BadgeTally {
             raise(.jetSetter, to: ((zones.max() ?? 0) - (zones.min() ?? 0)) / 3600)
         }
         if Recap.calendar.isDateInWeekend(date) { shareSeconds[.weekendWarrior, default: 0] += watch.seconds }
-        if watch.kind == .live { liveSeconds += watch.seconds }
-        if watch.kind == .short { shortDays.insert(watch.day) }
-        if watch.kind == .video {
-            dayVideoSeconds[watch.videoId, default: 0] += watch.seconds
-            raise(.movieNight, to: (dayVideoSeconds[watch.videoId] ?? 0) / 60)
-            if watch.changedSpeed { fastVideos.insert(watch.videoId) }
-        }
+        addKind(of: watch)
         if Twitch.isTwitch(watch.videoId) { twitchSeconds += watch.seconds }
         if watch.changedSpeed { changedSpeed += 1 }
         if watch.isPlay, watch.kind != .short { addPlay(watch) }
 
         for kind in RecapBadge.Kind.allCases where earned[kind] == nil && isMet(kind) { earned[kind] = date }
+    }
+
+    /// What only a live stream, a Short or a video counts toward.
+    private mutating func addKind(of watch: Watch) {
+        switch watch.kind {
+        case .live:
+            liveSeconds += watch.seconds
+        case .short:
+            shortDays.insert(watch.day)
+        case .video:
+            dayVideoSeconds[watch.videoId, default: 0] += watch.seconds
+            raise(.movieNight, to: (dayVideoSeconds[watch.videoId] ?? 0) / 60)
+            if watch.changedSpeed { fastVideos.insert(watch.videoId) }
+        }
     }
 
     private mutating func addHour(_ hour: Int, of watch: Watch) {
