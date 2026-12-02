@@ -26,23 +26,32 @@ enum YouTubeLink: Equatable {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = parts.scheme?.lowercased() else { return nil }
         let host = parts.host?.lowercased()
-        var path = parts.path.split(separator: "/").map(String.init)
         let isAppScheme = appSchemes.contains(scheme)
+        guard let path = pathParts(of: parts, host: host, scheme: scheme, isAppScheme: isAppScheme),
+              let first = path.first else { return nil }
+        if host == "youtu.be" || host == "www.youtu.be" {
+            return videoLink(first)
+        }
+        return link(first, path.count > 1 ? path[1] : nil, query: parts.queryItems, isAppScheme: isAppScheme)
+    }
+
+    /// The path's parts, or nil when the address isn't YouTube's.
+    private static func pathParts(of parts: URLComponents, host: String?, scheme: String, isAppScheme: Bool) -> [String]? {
+        var path = parts.path.split(separator: "/").map(String.init)
         if isAppScheme {
             // youtube://watch?v=… has no real host, and vnd.youtube://ID has the id there.
             if let original = parts.host, let host, !webHosts.contains(host) { path.insert(original, at: 0) }
         } else {
             guard scheme == "http" || scheme == "https", let host, webHosts.contains(host) else { return nil }
         }
-        guard let first = path.first else { return nil }
-        let second = path.count > 1 ? path[1] : nil
+        return path
+    }
 
-        if host == "youtu.be" || host == "www.youtu.be" {
-            return videoLink(first)
-        }
+    /// What the first two path parts point at.
+    private static func link(_ first: String, _ second: String?, query: [URLQueryItem]?, isAppScheme: Bool) -> YouTubeLink? {
         switch first {
         case "watch":
-            return videoLink(parts.queryItems?.first { $0.name == "v" }?.value)
+            return videoLink(query?.first { $0.name == "v" }?.value)
         case "live", "embed", "v":
             return videoLink(second)
         case "shorts":
@@ -58,12 +67,17 @@ enum YouTubeLink: Equatable {
             guard let second, !second.isEmpty else { return nil }
             return .hashtag(second)
         case "clip":
-            guard let second, second.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
+            guard let second, isClipSlug(second) else { return nil }
             return .clip(second)
         default:
             if first.hasPrefix("@"), first.count > 1 { return .channelPath("/\(first)") }
             return isAppScheme ? videoLink(first) : nil
         }
+    }
+
+    /// Letters, digits, - and _ only.
+    private static func isClipSlug(_ text: String) -> Bool {
+        text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
     }
 
     /// For text in the search field. Ordinary searches return nil.
