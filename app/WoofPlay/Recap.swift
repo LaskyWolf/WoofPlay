@@ -333,7 +333,7 @@ final class AccountHistory {
             day = oldest
             unsaved += page.watches
             total += page.watches.count
-            guard let next = page.next, WatchLog.milliseconds(oldest) >= known, number < Self.maxPages else {
+            guard let next = Self.continuation(page.next, oldest: oldest, known: known, page: number) else {
                 isComplete = true
                 break
             }
@@ -343,6 +343,12 @@ final class AccountHistory {
         let isSaved = await save(unsaved, completeOn: isComplete ? WatchLog.milliseconds(today) : nil, in: storage)
         logRead(total: total, readAny: day != nil, isComplete: isComplete)
         return isComplete && isSaved
+    }
+
+    /// The next page's token, or nil once the history reaches what's already saved, or the last page allowed.
+    private static func continuation(_ next: String?, oldest: Date, known: Int, page number: Int) -> String? {
+        guard WatchLog.milliseconds(oldest) >= known, number < maxPages else { return nil }
+        return next
     }
 
     /// Every page after the first waits a moment, to ask YouTube slowly.
