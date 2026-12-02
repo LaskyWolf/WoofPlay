@@ -19,24 +19,19 @@ struct Collaborator: Hashable, Identifiable {
     private static let invisibleMarks = CharacterSet(charactersIn: "\u{200E}\u{2068}\u{2069}")
 
     static func all(in node: Any?) -> [Collaborator] {
-        if let array = node as? [Any] {
-            for value in array {
-                let found = all(in: value)
-                if !found.isEmpty { return found }
-            }
-            return []
-        }
+        if let array = node as? [Any] { return firstFound(in: array) }
         guard let dict = node as? [String: Any] else { return [] }
         if let dialog = dict["showDialogCommand"] {
             let items = JSON.first("listItems", in: dialog) as? [[String: Any]] ?? []
             let creators = items.compactMap(Collaborator.init(listItem:))
             if !creators.isEmpty { return creators }
         }
-        for value in dict.values {
-            let found = all(in: value)
-            if !found.isEmpty { return found }
-        }
-        return []
+        return firstFound(in: Array(dict.values))
+    }
+
+    /// The first non-empty list found under any of `values`, in order.
+    private static func firstFound(in values: [Any]) -> [Collaborator] {
+        values.lazy.map { all(in: $0) }.first { !$0.isEmpty } ?? []
     }
 }
 
@@ -372,15 +367,19 @@ enum FeedParser {
                 result.append(item)
             }
         }
-        guard let shelfIndex, case .shorts(let title, let first) = result[shelfIndex] else { return result }
+        guard let shelfIndex else { return result }
+        result[shelfIndex] = joining(loose, into: result[shelfIndex])
+        return result
+    }
+
+    /// The first Shorts shelf with the loose Shorts added. A shelf left with one Short becomes a row.
+    private static func joining(_ loose: [YouTubeVideo], into shelf: FeedItem) -> FeedItem {
+        guard case .shorts(let title, let first) = shelf else { return shelf }
         var seen = Set<String>()
         let videos = (first + loose).filter { seen.insert($0.videoId).inserted }
-        if videos.count > 1 {
-            result[shelfIndex] = .shorts(title: title, videos)
-        } else if let video = videos.first {
-            result[shelfIndex] = .video(video, VideoExtras())
-        }
-        return result
+        if videos.count > 1 { return .shorts(title: title, videos) }
+        if let video = videos.first { return .video(video, VideoExtras()) }
+        return shelf
     }
 
     /// SwiftyTube only reads `continuationItemRenderer`, and playlists now end in `continuationItemViewModel`.
@@ -436,7 +435,14 @@ enum FeedParser {
             return
         }
         guard let dict = node as? [String: Any] else { return }
+        guard !appendRow(dict, into: &items) else { return }
+        for (key, value) in dict where !skippedKeys.contains(key) {
+            collect(value, into: &items)
+        }
+    }
 
+    /// Adds the shelf, post, video, playlist or channels `dict` holds. False when it holds none, so the search goes deeper.
+    private static func appendRow(_ dict: [String: Any], into items: inout [FeedItem]) -> Bool {
         if let key = shelfKeys.first(where: { dict[$0] != nil }) {
             appendShelf(dict[key], into: &items)
         } else if postKeys.contains(where: { dict[$0] != nil }) {
@@ -446,10 +452,9 @@ enum FeedParser {
         } else if dict["channelRenderer"] != nil || dict["gridChannelRenderer"] != nil {
             items += YouTubeFeedParser.channels(in: dict).map { .channel($0) }
         } else {
-            for (key, value) in dict where !skippedKeys.contains(key) {
-                collect(value, into: &items)
-            }
+            return false
         }
+        return true
     }
 
     private static func appendShelf(_ shelf: Any?, into items: inout [FeedItem]) {
