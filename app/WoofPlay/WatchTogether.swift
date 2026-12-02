@@ -523,20 +523,28 @@ final class WatchTogether {
         guard let router, let video = router.current else { return }
         let player = router.player
         let upcoming = router.queue.prefix(Self.maxQueue)
-        let queueIds = upcoming.map(\.videoId)
 
         if video.videoId != sentTrackId {
             sendTrackChange(to: video, duration: player.duration, upcoming: upcoming)
             return
         }
-        if queueIds != sentQueueIds {
-            var sync = action(.syncQueue)
-            sync.queue = upcoming.map { Self.track(for: $0) }
-            connection?.send(LTMessage.playbackAction, sync)
-            sentQueueIds = queueIds
-        }
+        syncQueueIfChanged(upcoming)
         guard isSteady(player) else { return }
+        sendTransportIfChanged(video, player: player)
+    }
 
+    /// The room's queue, when the host's queue changed.
+    private func syncQueueIfChanged(_ upcoming: ArraySlice<YouTubeVideo>) {
+        let queueIds = upcoming.map(\.videoId)
+        guard queueIds != sentQueueIds else { return }
+        var sync = action(.syncQueue)
+        sync.queue = upcoming.map { Self.track(for: $0) }
+        connection?.send(LTMessage.playbackAction, sync)
+        sentQueueIds = queueIds
+    }
+
+    /// Play, pause or a seek, when the host's player moved away from what the room last heard.
+    private func sendTransportIfChanged(_ video: YouTubeVideo, player: MpvPlayer) {
         let isPlaying = !player.isPaused
         let position = self.position(of: player)
         if isPlaying != sentPlaying {

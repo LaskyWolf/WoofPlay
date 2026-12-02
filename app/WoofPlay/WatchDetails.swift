@@ -579,24 +579,27 @@ struct FollowButton: View {
 
     @ViewBuilder
     private var buttonLabel: some View {
+        let title = isFollowing ? "Following" : "Follow"
+        let textColor = isFollowing ? Color.primary : Color.white
+        let glass = Glass.regular.tint(isFollowing ? nil : settings.accentColor).interactive()
         if isLarge {
-            Label(isFollowing ? "Following" : "Follow", systemImage: isFollowing ? "person.fill.checkmark" : "person.badge.plus")
+            Label(title, systemImage: isFollowing ? "person.fill.checkmark" : "person.badge.plus")
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
-                .foregroundStyle(isFollowing ? Color.primary : Color.white)
+                .foregroundStyle(textColor)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
-                .glassEffect(Glass.regular.tint(isFollowing ? nil : settings.accentColor).interactive(), in: .capsule)
+                .glassEffect(glass, in: .capsule)
                 .contentShape(.capsule)
         } else {
-            Text(isFollowing ? "Following" : "Follow")
+            Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(isFollowing ? Color.primary : Color.white)
+                .foregroundStyle(textColor)
                 .contentTransition(.interpolate)
                 .padding(.horizontal, Layout.screenPadding)
                 .frame(height: 38)
-                .glassEffect(Glass.regular.tint(isFollowing ? nil : settings.accentColor).interactive(), in: .capsule)
+                .glassEffect(glass, in: .capsule)
                 .contentShape(.capsule)
         }
     }

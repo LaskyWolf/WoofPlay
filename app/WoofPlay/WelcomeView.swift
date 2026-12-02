@@ -265,19 +265,27 @@ struct WelcomeView: View {
 
     @ViewBuilder
     private var signInButtons: some View {
+        googleButton
+        twitchButton
+        if hasGoogle {
+            button("Open WoofPlay", .main, action: onFinish)
+        }
+    }
+
+    private var googleButton: some View {
         button(hasGoogle ? "Google Added" : "Continue with Google", .sticker, icon: hasGoogle ? "checkmark" : nil, logo: hasGoogle ? nil : WelcomeArt.google) {
             if isTest { hasTestGoogle = true } else { isAddingGoogle = true }
         }
         .rotationEffect(.degrees(-0.8))
         .disabled(hasGoogle)
+    }
+
+    private var twitchButton: some View {
         button(hasTwitch ? "Twitch Added" : "Add Twitch (Optional)", .sticker, icon: hasTwitch ? "checkmark" : nil, logo: hasTwitch ? nil : WelcomeArt.twitch) {
             if isTest { hasTestTwitch = true } else { isAddingTwitch = true }
         }
         .rotationEffect(.degrees(0.7))
         .disabled(hasTwitch)
-        if hasGoogle {
-            button("Open WoofPlay", .main, action: onFinish)
-        }
     }
 
     private func button(

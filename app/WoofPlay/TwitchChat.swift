@@ -160,20 +160,36 @@ struct IRCLine {
 
     init?(_ line: String) {
         var rest = Substring(line)
-        if rest.hasPrefix("@") {
-            guard let space = rest.firstIndex(of: " ") else { return nil }
-            for pair in rest.dropFirst()[..<space].split(separator: ";") {
-                let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-                tags[String(parts[0])] = parts.count > 1 ? Self.unescape(String(parts[1])) : ""
-            }
-            rest = rest[rest.index(after: space)...]
+        guard readTags(&rest), readNick(&rest) else { return nil }
+        readTrailing(&rest)
+        guard let command = rest.split(separator: " ").first else { return nil }
+        self.command = String(command)
+    }
+
+    /// `@key=value;… ` at the start. False when the tags never end.
+    private mutating func readTags(_ rest: inout Substring) -> Bool {
+        guard rest.hasPrefix("@") else { return true }
+        guard let space = rest.firstIndex(of: " ") else { return false }
+        for pair in rest.dropFirst()[..<space].split(separator: ";") {
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            tags[String(parts[0])] = parts.count > 1 ? Self.unescape(String(parts[1])) : ""
         }
-        if rest.hasPrefix(":") {
-            guard let space = rest.firstIndex(of: " ") else { return nil }
-            let prefix = rest.dropFirst()[..<space]
-            nick = prefix.split(separator: "!").first.map(String.init)
-            rest = rest[rest.index(after: space)...]
-        }
+        rest = rest[rest.index(after: space)...]
+        return true
+    }
+
+    /// `:nick!user@host ` before the command. False when the prefix never ends.
+    private mutating func readNick(_ rest: inout Substring) -> Bool {
+        guard rest.hasPrefix(":") else { return true }
+        guard let space = rest.firstIndex(of: " ") else { return false }
+        let prefix = rest.dropFirst()[..<space]
+        nick = prefix.split(separator: "!").first.map(String.init)
+        rest = rest[rest.index(after: space)...]
+        return true
+    }
+
+    /// The text after ` :`, which may hold spaces.
+    private mutating func readTrailing(_ rest: inout Substring) {
         if let colon = rest.range(of: " :") {
             trailing = String(rest[colon.upperBound...])
             rest = rest[..<colon.lowerBound]
@@ -181,8 +197,6 @@ struct IRCLine {
             trailing = String(rest.dropFirst())
             rest = ""
         }
-        guard let command = rest.split(separator: " ").first else { return nil }
-        self.command = String(command)
     }
 
     /// Tag values escape spaces and semicolons.
