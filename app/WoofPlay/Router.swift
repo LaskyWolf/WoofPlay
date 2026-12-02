@@ -694,14 +694,7 @@ final class Router {
     }
 
     private func startStream(videoId: String, start: Double, isNewPlayback: Bool) {
-        loadTask?.cancel()
-        streamSummary = nil
-        loadError = nil
-        isMembersOnly = false
-        captions = []
-        isLive = false
-        twitchStream?.stop()
-        twitchStream = nil
+        clearStreamState()
         if isNewPlayback {
             watchTimer?.save()
             watchTimer = WatchTimer()
@@ -724,13 +717,7 @@ final class Router {
         }
         loadTask = Task {
             if let local = DownloadStore.shared.stream(videoId: videoId) {
-                streamSummary = "Downloaded"
-                let from = await handoffStart(from: start, isNewPlayback: isNewPlayback, duration: nil)
-                guard !Task.isCancelled else { return }
-                player.load(url: local, start: from)
-                if isNewPlayback { finishHandoff(videoId: videoId, local: start, startedAt: from, duration: nil) }
-                updateNowPlaying()
-                await loadMissingCaptions(videoId: videoId)
+                await playDownloaded(local, videoId: videoId, start: start, isNewPlayback: isNewPlayback)
                 return
             }
             do {
@@ -738,36 +725,7 @@ final class Router {
                 let stream = try await StreamLoader.load(videoId: videoId, maxHeight: maxHeight)
                 player.note("Stream found in \(Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(1)))) s")
                 guard !Task.isCancelled else { return }
-                currentStream = stream
-                streamSummary = stream.summary
-                isLive = stream.isLive
-                captions = stream.captions
-                restoreCaption()
-                let from = stream.isLive ? start : await handoffStart(from: start, isNewPlayback: isNewPlayback, duration: stream.duration)
-                guard !Task.isCancelled else { return }
-                player.load(url: playbackURL(of: stream), start: from)
-                if isNewPlayback, !stream.isLive { finishHandoff(videoId: videoId, local: start, startedAt: from, duration: stream.duration) }
-                updateNowPlaying()
-                await loadMissingCaptions(videoId: videoId)
-                guard !Task.isCancelled else { return }
-                if isNewPlayback, !stream.isLive {
-                    let cards = await EndScreenElement.load(videoId: videoId)
-                    guard !Task.isCancelled else { return }
-                    endScreen = cards
-                }
-                if let client = stream.client {
-                    let extras = await StreamLoader.extras(videoId: videoId, client: client)
-                    guard !Task.isCancelled else { return }
-                    audioTracks = extras.tracks
-                    if selectedAudioTrack == nil { selectedAudioTrack = extras.tracks.first(where: \.isOriginal)?.id }
-                    storyboard = extras.storyboard
-                }
-                if storyboard == nil { storyboard = stream.storyboard }
-                if storyboard == nil, !stream.isLive {
-                    let found = await StreamLoader.storyboard(videoId: videoId)
-                    guard !Task.isCancelled else { return }
-                    storyboard = found
-                }
+                await playStream(stream, videoId: videoId, start: start, isNewPlayback: isNewPlayback)
             } catch {
                 guard !Task.isCancelled else { return }
                 let membersOnly = await YouTubeAPI.isMembersOnly(videoId: videoId)
@@ -775,6 +733,65 @@ final class Router {
                 isMembersOnly = membersOnly
                 loadError = error.localizedDescription
             }
+        }
+    }
+
+    private func clearStreamState() {
+        loadTask?.cancel()
+        streamSummary = nil
+        loadError = nil
+        isMembersOnly = false
+        captions = []
+        isLive = false
+        twitchStream?.stop()
+        twitchStream = nil
+    }
+
+    private func playDownloaded(_ local: String, videoId: String, start: Double, isNewPlayback: Bool) async {
+        streamSummary = "Downloaded"
+        let from = await handoffStart(from: start, isNewPlayback: isNewPlayback, duration: nil)
+        guard !Task.isCancelled else { return }
+        player.load(url: local, start: from)
+        if isNewPlayback { finishHandoff(videoId: videoId, local: start, startedAt: from, duration: nil) }
+        updateNowPlaying()
+        await loadMissingCaptions(videoId: videoId)
+    }
+
+    private func playStream(_ stream: LoadedStream, videoId: String, start: Double, isNewPlayback: Bool) async {
+        currentStream = stream
+        streamSummary = stream.summary
+        isLive = stream.isLive
+        captions = stream.captions
+        restoreCaption()
+        let from = stream.isLive ? start : await handoffStart(from: start, isNewPlayback: isNewPlayback, duration: stream.duration)
+        guard !Task.isCancelled else { return }
+        player.load(url: playbackURL(of: stream), start: from)
+        if isNewPlayback, !stream.isLive { finishHandoff(videoId: videoId, local: start, startedAt: from, duration: stream.duration) }
+        updateNowPlaying()
+        await loadMissingCaptions(videoId: videoId)
+        guard !Task.isCancelled else { return }
+        await loadStreamExtras(stream, videoId: videoId, isNewPlayback: isNewPlayback)
+    }
+
+    /// The end screen cards, audio tracks and preview sheets, after the video has started.
+    private func loadStreamExtras(_ stream: LoadedStream, videoId: String, isNewPlayback: Bool) async {
+        if isNewPlayback, !stream.isLive {
+            let cards = await EndScreenElement.load(videoId: videoId)
+            guard !Task.isCancelled else { return }
+            endScreen = cards
+        }
+        if let client = stream.client {
+            let extras = await StreamLoader.extras(videoId: videoId, client: client)
+            guard !Task.isCancelled else { return }
+            audioTracks = extras.tracks
+            if selectedAudioTrack == nil { selectedAudioTrack = extras.tracks.first(where: \.isOriginal)?.id }
+            storyboard = extras.storyboard
+        }
+        if storyboard == nil { storyboard = stream.storyboard }
+        if storyboard == nil, !stream.isLive {
+            let found = await StreamLoader.storyboard(videoId: videoId)
+            guard !Task.isCancelled else { return }
+            storyboard = found
         }
     }
 

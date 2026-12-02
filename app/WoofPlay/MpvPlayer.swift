@@ -540,55 +540,63 @@ final class MpvPlayer: ObservableObject {
                     if $0.videoEnabled { $0.hasPicture = true }
                 }
             case MPV_EVENT_PROPERTY_CHANGE:
-                guard let property = event.pointee.data?.load(as: mpv_event_property.self),
-                      let namePointer = property.name else { continue }
-                let name = String(cString: namePointer)
-                if property.format == MPV_FORMAT_FLAG {
-                    let isOn = property.data?.load(as: Int32.self) != 0
-                    if name == "pause" {
-                        player?.publish { $0.isPaused = isOn }
-                    } else {
-                        player?.publish {
-                            $0.isBuffering = isOn
-                            if isOn {
-                                $0.keepStill()
-                                $0.addLog("[player] ran out of video at \($0.time.clockText)")
-                            }
-                        }
-                    }
-                } else if property.format == MPV_FORMAT_DOUBLE, let value = property.data?.load(as: Double.self), value.isFinite {
-                    if name == "duration" {
-                        player?.publish { $0.duration = value }
-                    } else if name == "video-params/aspect" {
-                        if value > 0 { player?.publish { $0.videoAspect = value } }
-                    } else if Int(value * ticksPerSecond) != lastTick {
-                        lastTick = Int(value * ticksPerSecond)
-                        player?.publish {
-                            $0.clock.time = value
-                            $0.measureLiveDelay(at: value)
-                            if Date().timeIntervalSince($0.lastStill) >= Self.stillInterval { $0.keepStill() }
-                        }
-                    }
-                }
+                guard let property = event.pointee.data?.load(as: mpv_event_property.self) else { continue }
+                handlePropertyChange(property, player: player, lastTick: &lastTick)
             case MPV_EVENT_END_FILE:
                 guard let end = event.pointee.data?.load(as: mpv_event_end_file.self) else { continue }
-                if end.reason == MPV_END_FILE_REASON_EOF {
-                    player?.publish {
-                        $0.hasEnded = true
-                        $0.isPaused = true
-                        $0.isBuffering = false
-                        $0.onEnded?()
-                    }
-                }
-                guard end.reason == MPV_END_FILE_REASON_ERROR else { continue }
-                let message = String(cString: mpv_error_string(end.error))
-                player?.publish {
-                    $0.errorText = "Playback failed: \(message)"
-                    $0.isBuffering = false
-                }
+                handleEndFile(end, player: player)
             default:
                 break
             }
+        }
+    }
+
+    private static func handlePropertyChange(_ property: mpv_event_property, player: MpvPlayer?, lastTick: inout Int) {
+        guard let namePointer = property.name else { return }
+        let name = String(cString: namePointer)
+        if property.format == MPV_FORMAT_FLAG {
+            let isOn = property.data?.load(as: Int32.self) != 0
+            if name == "pause" {
+                player?.publish { $0.isPaused = isOn }
+            } else {
+                player?.publish {
+                    $0.isBuffering = isOn
+                    if isOn {
+                        $0.keepStill()
+                        $0.addLog("[player] ran out of video at \($0.time.clockText)")
+                    }
+                }
+            }
+        } else if property.format == MPV_FORMAT_DOUBLE, let value = property.data?.load(as: Double.self), value.isFinite {
+            if name == "duration" {
+                player?.publish { $0.duration = value }
+            } else if name == "video-params/aspect" {
+                if value > 0 { player?.publish { $0.videoAspect = value } }
+            } else if Int(value * ticksPerSecond) != lastTick {
+                lastTick = Int(value * ticksPerSecond)
+                player?.publish {
+                    $0.clock.time = value
+                    $0.measureLiveDelay(at: value)
+                    if Date().timeIntervalSince($0.lastStill) >= Self.stillInterval { $0.keepStill() }
+                }
+            }
+        }
+    }
+
+    private static func handleEndFile(_ end: mpv_event_end_file, player: MpvPlayer?) {
+        if end.reason == MPV_END_FILE_REASON_EOF {
+            player?.publish {
+                $0.hasEnded = true
+                $0.isPaused = true
+                $0.isBuffering = false
+                $0.onEnded?()
+            }
+        }
+        guard end.reason == MPV_END_FILE_REASON_ERROR else { return }
+        let message = String(cString: mpv_error_string(end.error))
+        player?.publish {
+            $0.errorText = "Playback failed: \(message)"
+            $0.isBuffering = false
         }
     }
 }
