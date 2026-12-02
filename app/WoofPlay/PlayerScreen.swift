@@ -1921,21 +1921,20 @@ private struct WatchDetailsView: View {
     }
 
     private func actions(_ details: WatchDetails) -> some View {
-        let isLiked = details.likeStatus == "LIKE"
-        let isDisliked = details.likeStatus == "DISLIKE"
+        let like = LikeState(details)
         // Spacing 0 keeps the shapes apart instead of letting nearby glass merge.
         return GlassEffectContainer(spacing: 0) {
             HStack(spacing: 10) {
                 HStack(spacing: 0) {
                     Button {
                         likeTaps += 1
-                        setLike(isLiked ? "INDIFFERENT" : "LIKE")
+                        setLike(like.statusAfterLikeTap)
                     } label: {
                         likeLabel(
-                            icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                            text: (isLiked ? details.likeCountLiked : details.likeCount) ?? "Like",
-                            isActive: isLiked,
-                            motion: isLiked ? .like(emojis: VideoFlavor.emojis(for: router.current?.title)) : .deflate,
+                            icon: like.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
+                            text: like.likeText,
+                            isActive: like.isLiked,
+                            motion: like.isLiked ? .like(emojis: VideoFlavor.emojis(for: router.current?.title)) : .deflate,
                             taps: likeTaps
                         )
                     }
@@ -1943,13 +1942,13 @@ private struct WatchDetailsView: View {
                     Divider().frame(height: 18)
                     Button {
                         dislikeTaps += 1
-                        setLike(isDisliked ? "INDIFFERENT" : "DISLIKE")
+                        setLike(like.statusAfterDislikeTap)
                     } label: {
                         likeLabel(
-                            icon: isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                            text: details.dislikeCount.map { ($0 + (isDisliked ? 1 : 0)).compactText },
-                            isActive: isDisliked,
-                            motion: isDisliked ? .dislike : .rise,
+                            icon: like.isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
+                            text: like.dislikeText,
+                            isActive: like.isDisliked,
+                            motion: like.isDisliked ? .dislike : .rise,
                             taps: dislikeTaps
                         )
                     }
