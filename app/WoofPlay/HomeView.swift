@@ -14,34 +14,10 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if Connectivity.shared.isOffline {
-                    OfflinePage()
-                } else if verticalSizeClass == .compact {
-                    // Landscape: the extras keep a column of their own and the feed scrolls beside it as rows.
-                    HStack(alignment: .top, spacing: 0) {
-                        if !showsStreams {
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 0) { extras(thumbWidth: Layout.videoSmall) }
-                            }
-                            .scrollIndicators(.hidden)
-                            .frame(width: Layout.sideColumnWidth)
-                        }
-                        feed(isCompact: true) {
-                            if showsStreams { streams } else { Color.clear.frame(height: Layout.sideFeedTopGap) }
-                        }
-                    }
-                } else {
-                    feed(isCompact: false) {
-                        if showsStreams { streams } else { extras(thumbWidth: Layout.videoMedium) }
-                    }
-                }
+                page
             }
             .tabRoot(title: AppTab.home.title, tab: .home) {
-                if !model.chips.isEmpty || !model.isLoading {
-                    FilterChips(titles: [Self.streamsChip] + model.chips.map(\.title), selected: selectedChip, onTap: tapChip)
-                } else {
-                    LoadingChips()
-                }
+                chipsRow
             }
             // Separate tasks, so each part of the page appears as soon as its own answer arrives.
             .task { await session.refreshUnseenNotifications() }
@@ -55,14 +31,51 @@ struct HomeView: View {
             .task { await twitchLive.refresh() }
             // Back online: the page loaded while offline only holds errors.
             .onChange(of: Connectivity.shared.isOffline) { if !Connectivity.shared.isOffline { Task { await reload() } } }
-            .onChange(of: scenePhase) {
-                // Control Center only makes the app inactive, which changes nothing.
-                if scenePhase == .background { wasInBackground = true }
-                if scenePhase == .active, wasInBackground {
-                    wasInBackground = false
-                    Task { await history.load(.browse(YouTubeFeeds.history)) }
+            .onChange(of: scenePhase) { sceneChanged() }
+        }
+    }
+
+    /// Back from the background, History may have gained videos watched elsewhere.
+    private func sceneChanged() {
+        // Control Center only makes the app inactive, which changes nothing.
+        if scenePhase == .background { wasInBackground = true }
+        if scenePhase == .active, wasInBackground {
+            wasInBackground = false
+            Task { await history.load(.browse(YouTubeFeeds.history)) }
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        if Connectivity.shared.isOffline {
+            OfflinePage()
+        } else if verticalSizeClass == .compact {
+            // Landscape: the extras keep a column of their own and the feed scrolls beside it as rows.
+            HStack(alignment: .top, spacing: 0) {
+                if !showsStreams {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) { extras(thumbWidth: Layout.videoSmall) }
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(width: Layout.sideColumnWidth)
+                }
+                feed(isCompact: true) {
+                    if showsStreams { streams } else { Color.clear.frame(height: Layout.sideFeedTopGap) }
                 }
             }
+        } else {
+            feed(isCompact: false) {
+                if showsStreams { streams } else { extras(thumbWidth: Layout.videoMedium) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var chipsRow: some View {
+        if !model.chips.isEmpty || !model.isLoading {
+            FilterChips(titles: [Self.streamsChip] + model.chips.map(\.title), selected: selectedChip, onTap: tapChip)
+        } else {
+            LoadingChips()
         }
     }
 

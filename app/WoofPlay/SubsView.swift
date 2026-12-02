@@ -78,31 +78,7 @@ struct SubsView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if verticalSizeClass == .compact {
-                    // Landscape: New Videos stands on end at the left, everything else is a list of rows beside it.
-                    HStack(alignment: .top, spacing: 0) {
-                        if showsNewVideos, !newVideos.isEmpty {
-                            NewVideosColumn(videos: newVideos)
-                                .frame(width: Layout.sideColumnWidth)
-                        }
-                        feed(isCompact: true) {
-                            // Streams, Shorts and posts bring their own space.
-                            if loadingKind == .videos, filter != .live { Color.clear.frame(height: Layout.sideFeedTopGap) }
-                            liveStreams
-                        }
-                    }
-                } else {
-                    feed(isCompact: false) {
-                        liveStreams
-                        if showsNewVideos {
-                            if !newVideos.isEmpty {
-                                NewVideosCard(videos: newVideos)
-                            } else if model.items.isEmpty, model.isLoading {
-                                LoadingNewVideos()
-                            }
-                        }
-                    }
-                }
+                page
             }
             .tabRoot(title: AppTab.subs.title, tab: .subs) {
                 FilterChips(titles: Filter.allCases.map(\.rawValue), selected: filter?.rawValue) { title in
@@ -117,16 +93,48 @@ struct SubsView: View {
                 if model.items.isEmpty { await model.load(.browse(YouTubeFeeds.subscriptions)) }
                 Subscriptions.shared.add(model.videos.compactMap(\.channelId))
             }
-            .task(id: filter) {
-                if filter == .notSeenLately, !didAddHistory {
-                    await WatchedChannels.addHistory()
-                    didAddHistory = true
+            .task(id: filter) { await filterChanged() }
+        }
+    }
+
+    /// Each filter loads what it needs the first time it's picked.
+    private func filterChanged() async {
+        if filter == .notSeenLately, !didAddHistory {
+            await WatchedChannels.addHistory()
+            didAddHistory = true
+        }
+        if filter == .live { await twitchLive.refresh() }
+        if filter == .posts {
+            if posts.items.isEmpty { await loadPosts() }
+        } else if let keeps {
+            await model.loadUntilMatch(keeps)
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        if verticalSizeClass == .compact {
+            // Landscape: New Videos stands on end at the left, everything else is a list of rows beside it.
+            HStack(alignment: .top, spacing: 0) {
+                if showsNewVideos, !newVideos.isEmpty {
+                    NewVideosColumn(videos: newVideos)
+                        .frame(width: Layout.sideColumnWidth)
                 }
-                if filter == .live { await twitchLive.refresh() }
-                if filter == .posts {
-                    if posts.items.isEmpty { await loadPosts() }
-                } else if let keeps {
-                    await model.loadUntilMatch(keeps)
+                feed(isCompact: true) {
+                    // Streams, Shorts and posts bring their own space.
+                    if loadingKind == .videos, filter != .live { Color.clear.frame(height: Layout.sideFeedTopGap) }
+                    liveStreams
+                }
+            }
+        } else {
+            feed(isCompact: false) {
+                liveStreams
+                if showsNewVideos {
+                    if !newVideos.isEmpty {
+                        NewVideosCard(videos: newVideos)
+                    } else if model.items.isEmpty, model.isLoading {
+                        LoadingNewVideos()
+                    }
                 }
             }
         }
