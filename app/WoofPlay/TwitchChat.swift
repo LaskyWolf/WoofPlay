@@ -35,14 +35,7 @@ extension LiveChatModel {
         return await withTaskCancellationHandler {
             defer { socket.cancel(with: .goingAway, reason: nil) }
             do {
-                try await send("CAP REQ :twitch.tv/tags twitch.tv/commands")
-                if let credentials {
-                    try await send("PASS oauth:\(credentials.token)")
-                    try await send("NICK \(credentials.login)")
-                } else {
-                    try await send("NICK justinfan\(Int.random(in: 10_000..<100_000))")
-                }
-                try await send("JOIN #\(twitchChannel)")
+                try await logIn(credentials: credentials)
                 while !Task.isCancelled {
                     guard case .string(let text) = try await socket.receive() else { continue }
                     for line in text.split(separator: "\r\n") {
@@ -58,6 +51,18 @@ extension LiveChatModel {
             // receive() waits for the next line otherwise, which may never come.
             socket.cancel(with: .goingAway, reason: nil)
         }
+    }
+
+    /// Signed in, or as an anonymous "justinfan" who can only read, then into the channel.
+    private func logIn(credentials: (login: String, token: String)?) async throws {
+        try await send("CAP REQ :twitch.tv/tags twitch.tv/commands")
+        if let credentials {
+            try await send("PASS oauth:\(credentials.token)")
+            try await send("NICK \(credentials.login)")
+        } else {
+            try await send("NICK justinfan\(Int.random(in: 10_000..<100_000))")
+        }
+        try await send("JOIN #\(twitchChannel)")
     }
 
     func postTwitch(_ text: String) {

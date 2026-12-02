@@ -348,19 +348,25 @@ struct BadgeTally {
     private mutating func addPlay(_ watch: Watch) {
         plays += 1
         // A channel's live stream keeps one ID for good on Twitch, so it isn't a video watched again.
-        if watch.kind == .video {
-            videoPlays[watch.videoId, default: 0] += 1
-            dayVideos[watch.videoId, default: 0] += 1
-            raise(.loyalPup, to: videoPlays[watch.videoId] ?? 0)
-            raise(.onRepeat, to: dayVideos[watch.videoId] ?? 0)
-            raise(.fullBowl, to: dayVideos.count)
-            if dayVideos[watch.videoId] == 1 { videoDays[watch.videoId, default: 0] += 1 }
-            raise(.comfortVideo, to: videoDays[watch.videoId] ?? 0)
-            if let last = lastPlayed[watch.videoId] { raise(.throwback, to: watch.day - last) }
-            lastPlayed[watch.videoId] = watch.day
-            if watch.videoId.hasPrefix(DownloadStore.localPrefix) { ownFiles.insert(watch.videoId) }
-        }
+        if watch.kind == .video { addVideoPlay(watch) }
         guard let channel = watch.channel, !channel.isEmpty else { return }
+        addChannelPlay(watch, channel: channel)
+    }
+
+    private mutating func addVideoPlay(_ watch: Watch) {
+        videoPlays[watch.videoId, default: 0] += 1
+        dayVideos[watch.videoId, default: 0] += 1
+        raise(.loyalPup, to: videoPlays[watch.videoId] ?? 0)
+        raise(.onRepeat, to: dayVideos[watch.videoId] ?? 0)
+        raise(.fullBowl, to: dayVideos.count)
+        if dayVideos[watch.videoId] == 1 { videoDays[watch.videoId, default: 0] += 1 }
+        raise(.comfortVideo, to: videoDays[watch.videoId] ?? 0)
+        if let last = lastPlayed[watch.videoId] { raise(.throwback, to: watch.day - last) }
+        lastPlayed[watch.videoId] = watch.day
+        if watch.videoId.hasPrefix(DownloadStore.localPrefix) { ownFiles.insert(watch.videoId) }
+    }
+
+    private mutating func addChannelPlay(_ watch: Watch, channel: String) {
         channelPlays[channel, default: 0] += 1
         dayChannels[channel, default: 0] += 1
         if channelPlays[channel] == Self.packVideos { packChannels += 1 }

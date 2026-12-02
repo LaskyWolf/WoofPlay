@@ -162,15 +162,7 @@ final class LiveChatModel: ObservableObject {
                     youTubeSendParams = params
                     canSend = true
                 }
-                for action in chat["actions"] as? [[String: Any]] ?? [] {
-                    if let item = (action["addChatItemAction"] as? [String: Any])?["item"] as? [String: Any],
-                       let message = Self.youTubeMessage(item) {
-                        add([message])
-                    } else if let removed = (action["removeChatItemAction"] ?? action["markChatItemAsDeletedAction"]) as? [String: Any],
-                              let id = removed["targetItemId"] as? String {
-                        remove(id: id)
-                    }
-                }
+                applyYouTubeActions(chat["actions"] as? [[String: Any]] ?? [])
                 status = nil
                 token = nextToken
                 let wait = max(next["timeoutMs"] as? Int ?? Self.shortestWait, Self.shortestWait)
@@ -178,6 +170,19 @@ final class LiveChatModel: ObservableObject {
             } catch {
                 if !Task.isCancelled { status = error.localizedDescription }
                 return
+            }
+        }
+    }
+
+    /// New messages, and removed or deleted ones.
+    private func applyYouTubeActions(_ actions: [[String: Any]]) {
+        for action in actions {
+            if let item = (action["addChatItemAction"] as? [String: Any])?["item"] as? [String: Any],
+               let message = Self.youTubeMessage(item) {
+                add([message])
+            } else if let removed = (action["removeChatItemAction"] ?? action["markChatItemAsDeletedAction"]) as? [String: Any],
+                      let id = removed["targetItemId"] as? String {
+                remove(id: id)
             }
         }
     }
