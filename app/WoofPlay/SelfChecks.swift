@@ -17,6 +17,7 @@ enum SelfChecks {
         SponsorBlock.selfCheck()
         LockupDetails.selfCheck()
         FeedParser.selfCheck()
+        Collaborator.selfCheck()
         PlaylistActions.selfCheck()
         DeArrow.selfCheck()
         DiagnosticsSection.selfCheck()

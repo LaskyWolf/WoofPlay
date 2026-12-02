@@ -29,19 +29,7 @@ struct Collaborator: Hashable, Identifiable {
         guard let dict = node as? [String: Any] else { return [] }
         if let dialog = dict["showDialogCommand"] {
             let items = JSON.first("listItems", in: dialog) as? [[String: Any]] ?? []
-            let creators = items.compactMap { item -> Collaborator? in
-                guard let model = item["listItemViewModel"] as? [String: Any],
-                      let name = JSON.text(model["title"]),
-                      let channelId = JSON.string("browseId", in: model) else { return nil }
-                let sources = JSON.first("sources", in: JSON.first("avatarViewModel", in: model)) as? [[String: Any]]
-                let subtitle = JSON.text(model["subtitle"])?.unicodeScalars.filter { !invisibleMarks.contains($0) }
-                return Collaborator(
-                    name: name,
-                    subtitle: subtitle.map { String(String.UnicodeScalarView($0)) } ?? "",
-                    avatar: sources?.first?["url"] as? String,
-                    channelId: channelId
-                )
-            }
+            let creators = items.compactMap(Collaborator.init(listItem:))
             if !creators.isEmpty { return creators }
         }
         for value in dict.values {
@@ -49,6 +37,44 @@ struct Collaborator: Hashable, Identifiable {
             if !found.isEmpty { return found }
         }
         return []
+    }
+}
+
+// In an extension, so the struct keeps its memberwise init.
+extension Collaborator {
+    /// One row of the dialog that lists a video's creators.
+    fileprivate init?(listItem item: [String: Any]) {
+        guard let model = item["listItemViewModel"] as? [String: Any],
+              let name = JSON.text(model["title"]),
+              let channelId = JSON.string("browseId", in: model) else { return nil }
+        let sources = JSON.first("sources", in: JSON.first("avatarViewModel", in: model)) as? [[String: Any]]
+        let subtitle = JSON.text(model["subtitle"])?.unicodeScalars.filter { !Self.invisibleMarks.contains($0) }
+        self.init(
+            name: name,
+            subtitle: subtitle.map { String(String.UnicodeScalarView($0)) } ?? "",
+            avatar: sources?.first?["url"] as? String,
+            channelId: channelId
+        )
+    }
+
+    static func selfCheck() {
+        func row(_ name: String, _ id: String) -> [String: Any] {
+            let model: [String: Any] = [
+                "title": ["content": name],
+                "subtitle": ["content": "\u{2068}1M subscribers\u{2069}"],
+                "rendererContext": ["browseEndpoint": ["browseId": id]],
+                "avatarViewModel": ["image": ["sources": [["url": "https://a/\(id)"]]]]
+            ]
+            return ["listItemViewModel": model]
+        }
+        let list: [String: Any] = ["listItems": [row("A", "UCa"), row("B", "UCb")]]
+        let command: [String: Any] = ["showDialogCommand": ["dialogViewModel": ["listViewModel": list]]]
+        let owner: [String: Any] = ["runs": [["navigationEndpoint": command]]]
+        let found = all(in: owner)
+        assert(found.map(\.channelId) == ["UCa", "UCb"])
+        assert(found.first?.subtitle == "1M subscribers")
+        assert(found.first?.avatar == "https://a/UCa")
+        assert(all(in: ["runs": [["text": "Solo"]]]).isEmpty)
     }
 }
 
