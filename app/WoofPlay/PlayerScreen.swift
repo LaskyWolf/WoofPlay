@@ -1921,41 +1921,10 @@ private struct WatchDetailsView: View {
     }
 
     private func actions(_ details: WatchDetails) -> some View {
-        let like = LikeState(details)
         // Spacing 0 keeps the shapes apart instead of letting nearby glass merge.
-        return GlassEffectContainer(spacing: 0) {
+        GlassEffectContainer(spacing: 0) {
             HStack(spacing: 10) {
-                HStack(spacing: 0) {
-                    Button {
-                        likeTaps += 1
-                        setLike(like.statusAfterLikeTap)
-                    } label: {
-                        likeLabel(
-                            icon: like.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                            text: like.likeText,
-                            isActive: like.isLiked,
-                            motion: like.isLiked ? .like(emojis: VideoFlavor.emojis(for: router.current?.title)) : .deflate,
-                            taps: likeTaps
-                        )
-                    }
-                    .accessibilityLabel("Like")
-                    Divider().frame(height: 18)
-                    Button {
-                        dislikeTaps += 1
-                        setLike(like.statusAfterDislikeTap)
-                    } label: {
-                        likeLabel(
-                            icon: like.isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                            text: like.dislikeText,
-                            isActive: like.isDisliked,
-                            motion: like.isDisliked ? .dislike : .rise,
-                            taps: dislikeTaps
-                        )
-                    }
-                    .accessibilityLabel("Dislike")
-                }
-                .frame(maxWidth: .infinity)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                likeButtons(LikeState(details))
                 if let id = router.current?.videoId, let url = URL(string: "https://www.youtube.com/watch?v=\(id)") {
                     ShareLink(item: url) {
                         HeaderRoundIcon(systemImage: "square.and.arrow.up")
@@ -1982,37 +1951,77 @@ private struct WatchDetailsView: View {
                     }
                     .accessibilityLabel("Add to Playlist")
                     if let video = router.current {
-                        let isSaved = downloads.isDownloaded(id)
-                        let isSaving = downloads.isQueued(id)
-                        Button {
-                            if isSaved {
-                                confirmsDeleteDownload = true
-                            } else {
-                                router.run { try await downloads.download(video, from: router.playlistVideos, maxHeight: router.maxHeight) }
-                            }
-                        } label: {
-                            if isSaving {
-                                DownloadRing(fraction: downloads.active.first { $0.id == id }?.fraction ?? 0)
-                            } else {
-                                HeaderRoundIcon(systemImage: isSaved ? "checkmark" : "arrow.down.to.line", motion: .checkStamp, trigger: finishedDownloads)
-                            }
-                        }
-                        .disabled(isSaving)
-                        .onChange(of: isSaving) { wasSaving, _ in
-                            if wasSaving, isSaved { finishedDownloads += 1 }
-                        }
-                        .accessibilityLabel(isSaved ? "Delete Download" : isSaving ? "Downloading" : "Download")
-                        .confirmationDialog("Delete this download?", isPresented: $confirmsDeleteDownload, titleVisibility: .visible) {
-                            Button("Delete Download", role: .destructive) {
-                                if let item = downloads.items.first(where: { $0.id == id }) { downloads.delete(item) }
-                            }
-                        }
+                        downloadButton(video, id: id)
                     }
                 }
             }
             .buttonStyle(GlassPressStyle())
             .sensoryFeedback(.impact(weight: .light), trigger: details.likeStatus)
             .sensoryFeedback(.success, trigger: details.isInWatchLater) { _, saved in saved }
+        }
+    }
+
+    /// Like and Dislike share one capsule.
+    private func likeButtons(_ like: LikeState) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                likeTaps += 1
+                setLike(like.statusAfterLikeTap)
+            } label: {
+                likeLabel(
+                    icon: like.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
+                    text: like.likeText,
+                    isActive: like.isLiked,
+                    motion: like.isLiked ? .like(emojis: VideoFlavor.emojis(for: router.current?.title)) : .deflate,
+                    taps: likeTaps
+                )
+            }
+            .accessibilityLabel("Like")
+            Divider().frame(height: 18)
+            Button {
+                dislikeTaps += 1
+                setLike(like.statusAfterDislikeTap)
+            } label: {
+                likeLabel(
+                    icon: like.isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
+                    text: like.dislikeText,
+                    isActive: like.isDisliked,
+                    motion: like.isDisliked ? .dislike : .rise,
+                    taps: dislikeTaps
+                )
+            }
+            .accessibilityLabel("Dislike")
+        }
+        .frame(maxWidth: .infinity)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    @ViewBuilder
+    private func downloadButton(_ video: YouTubeVideo, id: String) -> some View {
+        let isSaved = downloads.isDownloaded(id)
+        let isSaving = downloads.isQueued(id)
+        Button {
+            if isSaved {
+                confirmsDeleteDownload = true
+            } else {
+                router.run { try await downloads.download(video, from: router.playlistVideos, maxHeight: router.maxHeight) }
+            }
+        } label: {
+            if isSaving {
+                DownloadRing(fraction: downloads.active.first { $0.id == id }?.fraction ?? 0)
+            } else {
+                HeaderRoundIcon(systemImage: isSaved ? "checkmark" : "arrow.down.to.line", motion: .checkStamp, trigger: finishedDownloads)
+            }
+        }
+        .disabled(isSaving)
+        .onChange(of: isSaving) { wasSaving, _ in
+            if wasSaving, isSaved { finishedDownloads += 1 }
+        }
+        .accessibilityLabel(isSaved ? "Delete Download" : isSaving ? "Downloading" : "Download")
+        .confirmationDialog("Delete this download?", isPresented: $confirmsDeleteDownload, titleVisibility: .visible) {
+            Button("Delete Download", role: .destructive) {
+                if let item = downloads.items.first(where: { $0.id == id }) { downloads.delete(item) }
+            }
         }
     }
 
