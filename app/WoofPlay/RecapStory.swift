@@ -19,7 +19,7 @@ extension View {
 // MARK: - Look
 
 /// A slide's colours: its ground, the text on it, softer text, and bars.
-private struct RecapLook {
+struct RecapLook {
     let ground, ink, soft, bar: Color
 
     static let mint = RecapLook(

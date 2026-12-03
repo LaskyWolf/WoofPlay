@@ -162,17 +162,26 @@ struct RecapSections: View {
 
     var body: some View {
         Section {
-            row("This Month’s Recap", Recap.thisMonth())
-            if shelf.hasLastMonth {
-                let last = Recap.lastMonth()
-                row("\(Recap.monthName(last)) Recap", last)
+            Group {
+                row("This Month’s Recap", Recap.thisMonth())
+                if shelf.hasLastMonth {
+                    let last = Recap.lastMonth()
+                    row("\(Recap.monthName(last)) Recap", last)
+                }
             }
+            .disabled(isIncognito || !tracksWatchHistory)
+            // YouTube's own, so it needs the account but not WoofPlay's history.
+            NavigationLink {
+                YouTubeRecapPage()
+            } label: {
+                Label("YouTube Recap", systemImage: "sparkles")
+            }
+            .disabled(isIncognito)
         } header: {
             Text("Woof Recap")
         } footer: {
             privacyFooter
         }
-        .disabled(isIncognito || !tracksWatchHistory)
 
         badgesSection
     }
