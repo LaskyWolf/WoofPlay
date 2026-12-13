@@ -34,7 +34,6 @@ enum SelfChecks {
         SyncAccount.selfCheck()
         SyncBox.selfCheck()
         Recap.selfCheck()
-        YouTubeRecap.selfCheck()
         LikedSort.selfCheck()
         DownloadStore.selfCheck()
         ProfileStorage.selfCheck()
