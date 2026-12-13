@@ -87,6 +87,12 @@ struct StreamFailure: LocalizedError {
     }
 }
 
+/// A premiere or live stream that hasn't started. The player counts down to `start` instead of showing an error.
+struct UpcomingStream: LocalizedError {
+    let start: Date
+    var errorDescription: String? { "Starts \(start.formatted(date: .abbreviated, time: .shortened))" }
+}
+
 enum StreamLoader {
     private static let sessionId = UUID().uuidString
 
@@ -269,7 +275,7 @@ enum StreamLoader {
         var attempts: [String] = []
         var isLive = false
         var needsRenewal = false
-        if let stream = await directStream(
+        if let stream = try await directStream(
             videoId: videoId, maxHeight: maxHeight, providers: providers,
             attempts: &attempts, isLive: &isLive, needsRenewal: &needsRenewal
         ) {
@@ -295,22 +301,28 @@ enum StreamLoader {
     }
 
     /// The first of `directClients` that plays. Each one that doesn't is noted in `attempts`.
+    /// Throws `UpcomingStream` as soon as one client says when the video starts, since none can play it before then.
     private static func directStream(
         videoId: String, maxHeight: Int, providers: StreamResolveProviders,
         attempts: inout [String], isLive: inout Bool, needsRenewal: inout Bool
-    ) async -> LoadedStream? {
+    ) async throws -> LoadedStream? {
         for client in directClients {
+            let result: Attempt
             do {
-                switch try await attempt(client, videoId: videoId, maxHeight: maxHeight, providers: providers) {
-                case .played(let stream):
-                    return stream
-                case .failed(let reason, let wasLive, let wasBotCheck):
-                    attempts.append("\(client.clientName): \(reason)")
-                    isLive = isLive || wasLive
-                    needsRenewal = needsRenewal || wasBotCheck
-                }
+                result = try await attempt(client, videoId: videoId, maxHeight: maxHeight, providers: providers)
             } catch {
                 attempts.append("\(client.clientName): \(error.localizedDescription)")
+                continue
+            }
+            switch result {
+            case .played(let stream):
+                return stream
+            case .upcoming(let start):
+                throw UpcomingStream(start: start)
+            case .failed(let reason, let wasLive, let wasBotCheck):
+                attempts.append("\(client.clientName): \(reason)")
+                isLive = isLive || wasLive
+                needsRenewal = needsRenewal || wasBotCheck
             }
         }
         return nil
@@ -319,6 +331,7 @@ enum StreamLoader {
     /// What one client gave: a stream, or why not.
     private enum Attempt {
         case played(LoadedStream)
+        case upcoming(Date)
         case failed(String, isLive: Bool = false, isBotCheck: Bool = false)
     }
 
@@ -334,6 +347,7 @@ enum StreamLoader {
         )
         guard response.isPlayable, let data = response.streamingData else {
             let status = response.playabilityStatus
+            if let start = status?.scheduledStartTime { return .upcoming(start) }
             return .failed(status?.reason ?? status?.status ?? "no streams", isBotCheck: isBotCheck(status: status?.status, reason: status?.reason))
         }
         return await stream(from: response, data: data, client: client, maxHeight: maxHeight, token: token, providers: providers)

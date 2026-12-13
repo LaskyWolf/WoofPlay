@@ -61,7 +61,7 @@ struct PlayerControls: View {
 
     /// Nothing to show yet, so the spinner appears at once.
     private var isStarting: Bool {
-        !player.isVideoReady && router.loadError == nil && player.errorText == nil
+        !player.isVideoReady && router.loadError == nil && router.upcomingStart == nil && player.errorText == nil
     }
 
     /// Playing video that ran out of data, which often lasts too little to be worth a spinner.
@@ -683,6 +683,8 @@ struct PlaybackFailure: View {
     var body: some View {
         if router.isMembersOnly, let video = router.current {
             membersOnly(video)
+        } else if let start = router.upcomingStart {
+            UpcomingCountdown(start: start)
         } else if let failure = router.loadError ?? player.errorText {
             VStack(alignment: .leading, spacing: Layout.chipSpacing) {
                 Label(failure, systemImage: "exclamationmark.triangle")
@@ -719,5 +721,41 @@ struct PlaybackFailure: View {
         .frame(maxWidth: .infinity)
         .padding(Layout.rowSpacing)
         .materialCard()
+    }
+}
+
+/// A premiere or live stream that hasn't started, in the Members Only card's style.
+/// The timer counts on its own; Router starts playback when the stream goes live.
+private struct UpcomingCountdown: View {
+    let start: Date
+
+    var body: some View {
+        // Once a minute is enough to switch from the countdown to "Starting soon"; the timer text ticks by itself.
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let hasStarted = start <= context.date
+            VStack(spacing: Layout.chipSpacing) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.system(size: 44))
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+                Text(hasStarted ? "Starting soon" : "Starts in")
+                    .font(.headline)
+                if !hasStarted {
+                    Text(timerInterval: context.date...start, countsDown: true)
+                        .font(.system(size: 40, weight: .semibold))
+                        .monospacedDigit()
+                }
+                Text(hasStarted
+                     ? "It plays here as soon as the channel goes live."
+                     : start.formatted(date: .complete, time: .shortened))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(Layout.rowSpacing)
+            .materialCard()
+            .accessibilityElement(children: .combine)
+        }
     }
 }

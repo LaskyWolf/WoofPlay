@@ -91,6 +91,8 @@ final class Router {
     private(set) var details: WatchDetails?
     private(set) var streamSummary: String?
     private(set) var loadError: String?
+    /// When the premiere or live stream being opened starts. The player counts down to it.
+    private(set) var upcomingStart: Date?
     private(set) var isMembersOnly = false
     private(set) var captions: [YouTubeCaptionTrack] = []
     private(set) var selectedCaption: String?
@@ -176,6 +178,8 @@ final class Router {
     private static let windowStartDelay = Duration.seconds(1)
     /// Fewer videos than this left in the queue fetches the playlist's next page.
     private static let playlistRefill = 5
+    /// How often to ask again once the start time has passed, because streams often go live a few minutes late.
+    private static let upcomingRetry = Duration.seconds(30)
 
     init() {
         let defaults = UserDefaults.standard
@@ -747,20 +751,39 @@ final class Router {
             let stream = try await StreamLoader.load(videoId: videoId, maxHeight: maxHeight)
             player.note("Stream found in \(Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(1)))) s")
             guard !Task.isCancelled else { return }
+            upcomingStart = nil
             await playStream(stream, videoId: videoId, start: start, isNewPlayback: isNewPlayback)
+        } catch let upcoming as UpcomingStream {
+            await retry(when: upcoming.start, videoId: videoId, start: start, isNewPlayback: isNewPlayback)
         } catch {
-            guard !Task.isCancelled else { return }
-            let membersOnly = await YouTubeAPI.isMembersOnly(videoId: videoId)
-            guard !Task.isCancelled else { return }
-            isMembersOnly = membersOnly
-            loadError = error.localizedDescription
+            await showLoadError(error, videoId: videoId)
         }
+    }
+
+    /// Counts down to `when`, then loads again: at the start time, and every `upcomingRetry` after it.
+    /// Opening another video cancels the wait.
+    private func retry(when: Date, videoId: String, start: Double, isNewPlayback: Bool) async {
+        guard !Task.isCancelled else { return }
+        upcomingStart = when
+        let left = when.timeIntervalSinceNow
+        try? await Task.sleep(for: left > 0 ? .seconds(left) : Self.upcomingRetry)
+        guard !Task.isCancelled else { return }
+        await loadStream(videoId: videoId, start: start, isNewPlayback: isNewPlayback)
+    }
+
+    private func showLoadError(_ error: Error, videoId: String) async {
+        guard !Task.isCancelled else { return }
+        let membersOnly = await YouTubeAPI.isMembersOnly(videoId: videoId)
+        guard !Task.isCancelled else { return }
+        isMembersOnly = membersOnly
+        loadError = error.localizedDescription
     }
 
     private func clearStreamState() {
         loadTask?.cancel()
         streamSummary = nil
         loadError = nil
+        upcomingStart = nil
         isMembersOnly = false
         captions = []
         isLive = false
