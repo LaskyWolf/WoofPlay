@@ -10,8 +10,8 @@ options:
       buildPhase: resources
 packages:
   SwiftyTube:
-    url: https://github.com/686udjie/SwiftyTube.git
-    exactVersion: 0.0.9
+    url: https://github.com/SwiftyMedia/SwiftyTube.git
+    exactVersion: 0.1.5
   # This fork adds mpv's video output for Apple's sample buffer layer, which Picture in Picture needs.
   MPVKit:
     url: https://github.com/streamyfin/MPVKit.git
