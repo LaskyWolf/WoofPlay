@@ -582,9 +582,8 @@ struct PostRow: View {
                 Label {
                     Text(shownLikes)
                 } icon: {
-                    Image(systemName: showsLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                        .foregroundStyle(showsLiked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                        .glyphMotion(showsLiked ? .pop : .deflate, trigger: showsLiked)
+                    VoteSticker(art: .like, isOn: showsLiked)
+                        .frame(width: VoteSticker.size, height: VoteSticker.size)
                 }
                 .frame(minHeight: 44)
                 .contentShape(.rect)

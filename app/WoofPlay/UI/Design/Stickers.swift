@@ -171,6 +171,8 @@ struct VoteSticker: View {
     let isOn: Bool
     /// Stronger than an album's empty place, so it still reads as a button.
     var emptyColor = Color(.systemGray3)
+    /// One size wherever Like and Dislike appear.
+    static let size: CGFloat = 26
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var animation: Animation {

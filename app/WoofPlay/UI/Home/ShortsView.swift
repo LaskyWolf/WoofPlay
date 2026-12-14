@@ -611,7 +611,7 @@ private struct RailLabel: View {
         if let vote {
             // Over the video, so the empty place is drawn in white.
             VoteSticker(art: vote.art, isOn: vote.isOn, emptyColor: .white.opacity(0.6))
-                .frame(width: 30, height: 30)
+                .frame(width: VoteSticker.size, height: VoteSticker.size)
         } else {
             Image(systemName: icon)
                 .font(.system(size: 17, weight: .bold))

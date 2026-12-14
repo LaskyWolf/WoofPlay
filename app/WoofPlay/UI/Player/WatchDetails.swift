@@ -279,7 +279,7 @@ struct WatchDetailsView: View {
     private func likeLabel(art: StickerArt, text: String?, isActive: Bool) -> some View {
         HStack(spacing: Layout.rowPadding) {
             VoteSticker(art: art, isOn: isActive)
-                .frame(width: 26, height: 26)
+                .frame(width: VoteSticker.size, height: VoteSticker.size)
             if let text {
                 Text(text)
                     .font(.subheadline.weight(.semibold))

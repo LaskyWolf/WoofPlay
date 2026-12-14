@@ -492,7 +492,7 @@ private struct VoteButtons: View {
     private func vote(art: StickerArt, count: Int?, isActive: Bool) -> some View {
         HStack(spacing: Layout.cardSpacing) {
             VoteSticker(art: art, isOn: isActive)
-                .frame(width: 20, height: 20)
+                .frame(width: VoteSticker.size, height: VoteSticker.size)
             if showsCounts {
                 Text(count?.compactText ?? "–")
                     .font(.caption.weight(.semibold).monospacedDigit())
