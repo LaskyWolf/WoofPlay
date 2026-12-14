@@ -13,8 +13,6 @@ struct WatchDetailsView: View {
     @StateObject private var chat = LiveChatModel()
     @State private var showsChat = false
     @State private var confirmsDeleteDownload = false
-    @State private var likeTaps = 0
-    @State private var dislikeTaps = 0
     @State private var shareTaps = 0
     @State private var laterTaps = 0
     @State private var finishedDownloads = 0
@@ -230,32 +228,20 @@ struct WatchDetailsView: View {
     private func likeButtons(_ like: LikeState) -> some View {
         HStack(spacing: 0) {
             Button {
-                likeTaps += 1
                 setLike(like.statusAfterLikeTap)
             } label: {
-                likeLabel(
-                    icon: like.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                    text: like.likeText,
-                    isActive: like.isLiked,
-                    motion: like.isLiked ? .like(emojis: VideoFlavor.emojis(for: router.current?.title)) : .deflate,
-                    taps: likeTaps
-                )
+                likeLabel(art: .like, text: like.likeText, isActive: like.isLiked)
             }
             .accessibilityLabel("Like")
+            .accessibilityAddTraits(like.isLiked ? .isSelected : [])
             Divider().frame(height: 18)
             Button {
-                dislikeTaps += 1
                 setLike(like.statusAfterDislikeTap)
             } label: {
-                likeLabel(
-                    icon: like.isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                    text: like.dislikeText,
-                    isActive: like.isDisliked,
-                    motion: like.isDisliked ? .dislike : .rise,
-                    taps: dislikeTaps
-                )
+                likeLabel(art: .dislike, text: like.dislikeText, isActive: like.isDisliked)
             }
             .accessibilityLabel("Dislike")
+            .accessibilityAddTraits(like.isDisliked ? .isSelected : [])
         }
         .frame(maxWidth: .infinity)
         .glassEffect(.regular.interactive(), in: .capsule)
@@ -290,12 +276,10 @@ struct WatchDetailsView: View {
         }
     }
 
-    private func likeLabel(icon: String, text: String?, isActive: Bool, motion: GlyphScript, taps: Int) -> some View {
+    private func likeLabel(art: StickerArt, text: String?, isActive: Bool) -> some View {
         HStack(spacing: Layout.rowPadding) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                .glyphMotion(motion, trigger: taps)
+            VoteSticker(art: art, isOn: isActive)
+                .frame(width: 26, height: 26)
             if let text {
                 Text(text)
                     .font(.subheadline.weight(.semibold))

@@ -188,8 +188,6 @@ final class ShortsModel: ObservableObject {
 /// Swipe sideways for the next Short. Hold to stop the video, and move while holding to scrub.
 /// Swipe down to send it to the floating card.
 struct ShortsView: View {
-    @State private var likeTaps = 0
-    @State private var dislikeTaps = 0
     @State private var subscribeTaps = 0
     @State private var shareTaps = 0
     @EnvironmentObject private var settings: AppSettings
@@ -494,10 +492,9 @@ struct ShortsView: View {
     private func likeButton(_ video: YouTubeVideo, like: LikeState?) -> some View {
         let isLiked = like?.isLiked ?? false
         return Button {
-            likeTaps += 1
             router.run { try await model.setLike(like?.statusAfterLikeTap ?? "LIKE", video: video) }
         } label: {
-            RailLabel(icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup", text: like?.likeText ?? "Like", isActive: isLiked, motion: isLiked ? .deflate : .like(emojis: VideoFlavor.emojis(for: video.title)), trigger: likeTaps)
+            RailLabel(vote: (.like, isLiked), text: like?.likeText ?? "Like")
         }
         .accessibilityLabel("Like")
         .accessibilityAddTraits(isLiked ? .isSelected : [])
@@ -506,10 +503,9 @@ struct ShortsView: View {
     private func dislikeButton(_ video: YouTubeVideo, like: LikeState?) -> some View {
         let isDisliked = like?.isDisliked ?? false
         return Button {
-            dislikeTaps += 1
             router.run { try await model.setLike(like?.statusAfterDislikeTap ?? "DISLIKE", video: video) }
         } label: {
-            RailLabel(icon: isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown", text: like?.dislikeText ?? "Dislike", isActive: isDisliked, motion: isDisliked ? .rise : .dislike, trigger: dislikeTaps)
+            RailLabel(vote: (.dislike, isDisliked), text: like?.dislikeText ?? "Dislike")
         }
         .accessibilityLabel("Dislike")
         .accessibilityAddTraits(isDisliked ? .isSelected : [])
@@ -585,19 +581,17 @@ private struct ShortStartSpinner: View {
 }
 
 private struct RailLabel: View {
-    let icon: String
+    var icon = ""
+    /// Like and Dislike show their sticker instead of the icon.
+    var vote: (art: StickerArt, isOn: Bool)?
     var text: String?
-    var isActive = false
     var glassTint: Color?
     var motion: GlyphScript?
     var trigger: Int = 0
 
     var body: some View {
         VStack(spacing: 2) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.white))
-                .glyphMotion(motion, trigger: trigger)
+            face
                 .frame(width: 44, height: 44)
                 .glassEffect((glassTint.map { Glass.regular.tint($0) } ?? .regular).interactive(), in: .circle)
             if let text {
@@ -610,6 +604,20 @@ private struct RailLabel: View {
         .shadow(color: .black.opacity(0.5), radius: 3)
         .frame(minWidth: 52, minHeight: 44)
         .contentShape(.rect)
+    }
+
+    @ViewBuilder
+    private var face: some View {
+        if let vote {
+            // Over the video, so the empty place is drawn in white.
+            VoteSticker(art: vote.art, isOn: vote.isOn, emptyColor: .white.opacity(0.6))
+                .frame(width: 30, height: 30)
+        } else {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(.white)
+                .glyphMotion(motion, trigger: trigger)
+        }
     }
 }
 

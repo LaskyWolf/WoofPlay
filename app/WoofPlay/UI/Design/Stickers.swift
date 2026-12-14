@@ -22,6 +22,12 @@ struct StickerArt {
         line("M54 38Q57 31 57 23", 0xd0f78f, 7),
     ])
 
+    /// The like thumb turned upside down, in reds: one colour for each of its parts, in order.
+    static let dislike = StickerArt(parts: zip(like.parts, [0x7d1a12, 0xf7b2a6, 0xe84a3a, 0xe84a3a, 0xe84a3a, 0xb02a1f, 0xffd0c8] as [UInt32]).map { part, color in
+        let upsideDown = CGAffineTransform(translationX: 50, y: 50).rotated(by: .pi).translatedBy(x: -50, y: -50)
+        return Part(path: part.path.applying(upsideDown), color: Color(hex: color), width: part.width)
+    })
+
     static let clock = StickerArt(parts: [
         line("M27 81L20 90M73 81L80 90", 0xd18b00, 15),
         dot(50, 48, 44, 0xffbe0b),
@@ -139,6 +145,7 @@ struct Sticker: View {
     let art: StickerArt
     /// Only its shape in grey, like an empty place in a sticker album.
     var isMissing = false
+    var missingColor = Color(.systemGray4)
 
     /// Room round the 100 by 100 drawing for its white edge. A Canvas cuts off what's outside it.
     private static let margin: CGFloat = 10
@@ -149,12 +156,38 @@ struct Sticker: View {
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: Self.margin, y: Self.margin)
             if isMissing {
-                art.draw(with: PupBrush(context: context), color: Color(.systemGray4))
+                art.draw(with: PupBrush(context: context), color: missingColor)
             } else {
                 context.drawSticker(art)
             }
         }
         .stickerShadow(isOn: !isMissing)
+    }
+}
+
+/// Like or Dislike: the sticker's empty place until it's chosen, then the sticker bounces in.
+struct VoteSticker: View {
+    let art: StickerArt
+    let isOn: Bool
+    /// Stronger than an album's empty place, so it still reads as a button.
+    var emptyColor = Color(.systemGray3)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var animation: Animation {
+        if reduceMotion { return .easeOut(duration: 0.15) }
+        return isOn ? .spring(duration: 0.45, bounce: 0.55) : .easeOut(duration: 0.2)
+    }
+
+    var body: some View {
+        ZStack {
+            Sticker(art: art, isMissing: true, missingColor: emptyColor)
+            Sticker(art: art)
+                .scaleEffect(isOn || reduceMotion ? 1 : 0.3)
+                .rotationEffect(.degrees(isOn || reduceMotion ? 0 : -20))
+                .opacity(isOn ? 1 : 0)
+        }
+        .animation(animation, value: isOn)
+        .accessibilityHidden(true)
     }
 }
 

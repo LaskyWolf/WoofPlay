@@ -49,7 +49,6 @@ struct GlyphScript {
     enum BitShape {
         case dot
         case symbol(String)
-        case text(String)
     }
 
     struct Bit {
@@ -142,36 +141,6 @@ extension GlyphScript {
     static let nextCard = GlyphScript(keys: [Key(0, s: 0.85, y: 8), Key(0.22, s: 1.05, y: -3), Key(0.42, s: 1)])
 
     // The video page
-    /// A different trick each time, and now and then the emoji of what the video is about.
-    static func like(emojis: [String]) -> GlyphScript {
-        let inks: [Ink] = [.accent, .color(.orange), .color(.white)]
-        let tricks = [
-            GlyphScript(
-                keys: [Key(0, s: 1), Key(0.16, s: 0.82, r: -32), Key(0.32, s: 1.4, r: 14, y: -3), Key(0.62, s: 1)],
-                rings: [Ring()],
-                bits: burst(9, inks: inks, reach: 26, delay: 0.2, life: 0.6, size: 4)
-            ),
-            GlyphScript(keys: [Key(0, s: 0.7), Key(0.5, s: 1.35, flip: 360), Key(0.9, s: 1, flip: 720)]),
-            GlyphScript(keys: [Key(0), Key(0.12, sx: 1.4, sy: 0.65), Key(0.3, sx: 0.72, sy: 1.32, y: -3), Key(0.46, sx: 1.18, sy: 0.86), Key(0.62, sx: 0.94, sy: 1.06), Key(0.76)]),
-            GlyphScript(
-                keys: [Key(0, s: 0.8), Key(0.24, s: 1.3), Key(0.48, s: 1)],
-                bits: burst(6, shape: .symbol("hand.thumbsup.fill"), spread: 60, reach: 40, stagger: 0.11, life: 1, size: 10)
-            ),
-            GlyphScript(keys: [Key(0, sx: 1.2, sy: 0.72), Key(0.3, sx: 0.84, sy: 1.2, y: -10), Key(0.52, sx: 1.2, sy: 0.76), Key(0.7)]),
-            GlyphScript(keys: [Key(0, s: 1), Key(0.14, s: 1.45), Key(0.28, s: 1.1), Key(0.42, s: 1.55), Key(0.9, s: 1)], rings: [Ring(), Ring(delay: 0.3)])
-        ]
-        if !emojis.isEmpty, Int.random(in: 0..<5) == 0 {
-            return GlyphScript(
-                keys: [Key(0, s: 1), Key(0.1, s: 0, o: 0), Key(1.1, s: 0, o: 0), Key(1.4, s: 1)],
-                bits: [Bit(shape: .text(emojis[0]), angle: -90, reach: 4, delay: 0.1, life: 1.1, size: 24)]
-                    + (0..<7).map { index in
-                        Bit(shape: .text(emojis[index % emojis.count]), angle: -90 + Double(index - 3) * 26, reach: 36, delay: 0.14, life: 0.9, size: 12)
-                    }
-            )
-        }
-        return tricks.randomElement() ?? tricks[0]
-    }
-
     static let deflate = GlyphScript(keys: [Key(0, s: 1.1), Key(0.14, s: 0.82), Key(0.26, s: 1)])
     static let dislike = GlyphScript(
         keys: [Key(0, r: -8, y: -12), Key(0.2, sx: 1.22, sy: 0.74, y: 2), Key(0.38, sx: 0.96, sy: 1.05), Key(0.56)],
@@ -220,7 +189,7 @@ extension GlyphScript {
     static func selfCheck() {
         let all: [GlyphScript] = [
             .pauseStamp(size: 20), .playShoot(size: 20),
-            .qualitySparkle, .nextCard, .like(emojis: []), .deflate, .dislike, .rise, .subscribed,
+            .qualitySparkle, .nextCard, .deflate, .dislike, .rise, .subscribed,
             .unsubscribed, .arrowDrop, .checkStamp, .bubblePop, .lensZoom, .bellRing, .glassesOn,
             .glassesOff, .crossSwap, .dashAhead, .sunRise, .moonRise, .pop, .clockBack
         ]
@@ -320,8 +289,6 @@ private struct GlyphExtras: View {
             Circle().frame(width: bit.size, height: bit.size)
         case .symbol(let name):
             Image(systemName: name).font(.system(size: bit.size, weight: .bold))
-        case .text(let text):
-            Text(text).font(.system(size: bit.size, weight: .heavy))
         }
     }
 
@@ -388,35 +355,6 @@ extension Double {
         case ..<2: "gauge.with.dots.needle.67percent"
         default: "gauge.with.dots.needle.100percent"
         }
-    }
-}
-
-/// What a video seems to be about, so a like can turn into its emoji.
-enum VideoFlavor {
-    // ponytail: reads the title only, in English and Italian. YouTube's own category needs another request per video.
-    private static let table: [(emojis: [String], words: Set<String>)] = [
-        (["🎮", "🕹️", "👾"], ["game", "games", "gaming", "gameplay", "minecraft", "fortnite", "nintendo", "playstation", "xbox", "speedrun"]),
-        (["🎵", "🎶", "🎧"], ["music", "song", "lyrics", "album", "concert", "remix", "musica", "canzone"]),
-        (["🍕", "🍳", "😋"], ["recipe", "cooking", "food", "kitchen", "ricetta", "cucina", "pizza", "pasta"]),
-        (["🐾", "🐶", "🐱"], ["dog", "dogs", "cat", "cats", "puppy", "kitten", "cane", "gatto", "animals"]),
-        (["⚽", "🏆", "🏀"], ["football", "soccer", "goal", "basketball", "nba", "calcio", "highlights"]),
-        (["🚗", "🏁", "🏎️"], ["car", "cars", "racing", "f1", "supercar", "auto"]),
-        (["✈️", "🌍", "🧳"], ["travel", "trip", "flight", "viaggio", "vlog"]),
-        (["📱", "💻", "🔧"], ["iphone", "android", "tech", "review", "apple", "laptop", "coding"]),
-        (["🔭", "🚀", "🧪"], ["space", "science", "nasa", "rocket", "physics", "scienza"]),
-        (["😂", "🤣", "🎭"], ["funny", "comedy", "meme", "prank", "divertente"])
-    ]
-
-    static func emojis(for title: String?) -> [String] {
-        let words = Set((title ?? "").lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
-        return table.first { !$0.words.isDisjoint(with: words) }?.emojis ?? []
-    }
-
-    static func selfCheck() {
-        assert(emojis(for: "My Minecraft world, part 2").first == "🎮")
-        assert(emojis(for: "La RICETTA della nonna").first == "🍕")
-        assert(emojis(for: "A quiet walk").isEmpty)
-        assert(emojis(for: nil).isEmpty)
     }
 }
 

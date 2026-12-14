@@ -21,7 +21,6 @@ enum SelfChecks {
         PlaylistActions.selfCheck()
         DeArrow.selfCheck()
         DiagnosticsSection.selfCheck()
-        VideoFlavor.selfCheck()
         YouTubeLink.selfCheck()
         StreamLoader.selfCheck()
         AppUpdate.selfCheck()

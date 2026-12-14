@@ -439,8 +439,6 @@ private struct VoteButtons: View {
     @Environment(Router.self) private var router
     @State private var votes: VoteCounts?
     @State private var status = "INDIFFERENT"
-    @State private var likeTaps = 0
-    @State private var dislikeTaps = 0
 
     private var isLiked: Bool { status == "LIKE" }
     private var isDisliked: Bool { status == "DISLIKE" }
@@ -470,12 +468,9 @@ private struct VoteButtons: View {
     @ViewBuilder
     private var likeButton: some View {
         Button {
-            likeTaps += 1
             rate(isLiked ? "INDIFFERENT" : "LIKE")
         } label: {
-            vote(icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                 count: votes.map { $0.likes + (isLiked ? 1 : 0) }, isActive: isLiked)
-                .glyphMotion(isLiked ? .like(emojis: []) : .deflate, trigger: likeTaps)
+            vote(art: .like, count: votes.map { $0.likes + (isLiked ? 1 : 0) }, isActive: isLiked)
         }
         .accessibilityLabel("Like")
         .accessibilityValue(votes.map { "\($0.likes.compactText)" } ?? "")
@@ -485,23 +480,19 @@ private struct VoteButtons: View {
     @ViewBuilder
     private var dislikeButton: some View {
         Button {
-            dislikeTaps += 1
             rate(isDisliked ? "INDIFFERENT" : "DISLIKE")
         } label: {
-            vote(icon: isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                 count: votes.map { $0.dislikes + (isDisliked ? 1 : 0) }, isActive: isDisliked)
-                .glyphMotion(isDisliked ? .dislike : .rise, trigger: dislikeTaps)
+            vote(art: .dislike, count: votes.map { $0.dislikes + (isDisliked ? 1 : 0) }, isActive: isDisliked)
         }
         .accessibilityLabel("Dislike")
         .accessibilityValue(votes.map { "\($0.dislikes.compactText)" } ?? "")
         .accessibilityAddTraits(isDisliked ? .isSelected : [])
     }
 
-    private func vote(icon: String, count: Int?, isActive: Bool) -> some View {
+    private func vote(art: StickerArt, count: Int?, isActive: Bool) -> some View {
         HStack(spacing: Layout.cardSpacing) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            VoteSticker(art: art, isOn: isActive)
+                .frame(width: 20, height: 20)
             if showsCounts {
                 Text(count?.compactText ?? "–")
                     .font(.caption.weight(.semibold).monospacedDigit())
