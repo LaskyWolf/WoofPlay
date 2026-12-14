@@ -165,13 +165,13 @@ struct Sticker: View {
     }
 }
 
-/// Like or Dislike: the sticker's empty place until it's chosen, then the sticker bounces in.
+/// A button's sticker, such as Like or Watch Later: its empty place until it's chosen, then it bounces in.
 struct VoteSticker: View {
     let art: StickerArt
     let isOn: Bool
     /// Stronger than an album's empty place, so it still reads as a button.
     var emptyColor = Color(.systemGray3)
-    /// One size wherever Like and Dislike appear.
+    /// One size wherever these buttons appear.
     static let size: CGFloat = 26
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

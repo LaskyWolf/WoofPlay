@@ -238,13 +238,11 @@ private struct NewVideoRibbon: View {
     @EnvironmentObject private var settings: AppSettings
     @State private var tint: Color?
     @State private var isSaved = false
-    @State private var saveTaps = 0
 
     static let size = CGSize(width: 200, height: 262)
     static let radius: CGFloat = 18
     /// The colour around the cover, so the cover's corners follow the card's.
     static let margin = Layout.chipSpacing
-    private static let laterSize: CGFloat = 36
     private static let fallback = Color(white: 0.22)
 
     private var top: Color { (tint ?? Self.fallback).mix(with: .black, by: 0.1) }
@@ -279,9 +277,8 @@ private struct NewVideoRibbon: View {
             HStack(spacing: Layout.chipSpacing) {
                 Spacer(minLength: 0)
                 Button(action: toggleWatchLater) {
-                    ClockGlyph(isSaved: isSaved, trigger: saveTaps)
-                        .frame(width: Self.laterSize, height: Self.laterSize)
-                        .background(.white.opacity(0.18), in: .circle)
+                    VoteSticker(art: .clock, isOn: isSaved, emptyColor: .white.opacity(0.6))
+                        .frame(width: VoteSticker.size, height: VoteSticker.size)
                         .frame(width: 44, height: 44)
                         .contentShape(.circle)
                 }
@@ -352,7 +349,6 @@ private struct NewVideoRibbon: View {
 
     private func toggleWatchLater() {
         let wasSaved = isSaved
-        saveTaps += 1
         isSaved.toggle()
         router.run {
             do {
