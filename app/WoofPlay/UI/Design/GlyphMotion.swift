@@ -369,48 +369,6 @@ struct PlayPauseGlyph: View {
     }
 }
 
-/// A clock whose hands really turn: forward when saving for later, backward when removing.
-struct ClockGlyph: View {
-    let isSaved: Bool
-    let trigger: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var minuteAngle = 0.0
-
-    private static let size: CGFloat = 17
-    private static let imageMargin: CGFloat = 2
-    private static let spin = 1080.0
-
-    var body: some View {
-        ZStack {
-            if isSaved {
-                Circle().fill(.tint)
-            } else {
-                Circle().strokeBorder(Color(.label), lineWidth: 2)
-            }
-            hand(length: Self.size * 0.36, angle: minuteAngle)
-            hand(length: Self.size * 0.24, angle: 120 + minuteAngle / 12)
-        }
-        .frame(width: Self.size, height: Self.size)
-        // Liquid Glass lets what's under it show through its label, so the clock is flattened to an image first.
-        // The margin keeps the circle's edge inside that image.
-        .padding(Self.imageMargin)
-        .drawingGroup()
-        .padding(-Self.imageMargin)
-        .onChange(of: trigger) {
-            guard !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 0.7)) { minuteAngle += isSaved ? Self.spin : -Self.spin }
-        }
-    }
-
-    private func hand(length: CGFloat, angle: Double) -> some View {
-        Capsule()
-            .fill(isSaved ? Color.white : Color(.label))
-            .frame(width: 2, height: length)
-            .offset(y: -length / 2)
-            .rotationEffect(.degrees(angle))
-    }
-}
-
 /// Opens a playlist-like page by growing it out of its cover, as Woof Music does.
 /// Mark the cover with `zoomLinkCover`. `wholeLabel` is for a tile that is its own cover.
 struct ZoomLink<Destination: View, Label: View>: View {

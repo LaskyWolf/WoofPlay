@@ -14,7 +14,6 @@ struct WatchDetailsView: View {
     @State private var showsChat = false
     @State private var confirmsDeleteDownload = false
     @State private var shareTaps = 0
-    @State private var laterTaps = 0
     @State private var finishedDownloads = 0
 
     var body: some View {
@@ -189,23 +188,23 @@ struct WatchDetailsView: View {
             HStack(spacing: 10) {
                 likeButtons(LikeState(details))
                 if let id = router.current?.videoId, let url = URL(string: "https://www.youtube.com/watch?v=\(id)") {
+                    // The stickers on the left, the round buttons after it.
+                    Divider().frame(height: 24)
+                    Button {
+                        toggleWatchLater(id, isSaved: details.isInWatchLater)
+                    } label: {
+                        VoteSticker(art: .clock, isOn: details.isInWatchLater)
+                            .frame(width: VoteSticker.size, height: VoteSticker.size)
+                            .frame(width: 44, height: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityLabel(details.isInWatchLater ? "Remove from Watch Later" : "Save to Watch Later")
                     ShareLink(item: url) {
                         HeaderRoundIcon(systemImage: "square.and.arrow.up")
                             .symbolEffect(.bounce.up.byLayer, value: shareTaps)
                     }
                     .simultaneousGesture(TapGesture().onEnded { shareTaps += 1 })
                     .accessibilityLabel("Share")
-                    Button {
-                        laterTaps += 1
-                        toggleWatchLater(id, isSaved: details.isInWatchLater)
-                    } label: {
-                        ClockGlyph(isSaved: details.isInWatchLater, trigger: laterTaps)
-                            .frame(width: 38, height: 38)
-                            .glassEffect(.regular.interactive(), in: .circle)
-                            // Reaches 44 pt, using the gap between neighbouring buttons.
-                            .contentShape(Circle().inset(by: -3))
-                    }
-                    .accessibilityLabel(details.isInWatchLater ? "Remove from Watch Later" : "Save to Watch Later")
                     Button {
                         showsPlaylists = true
                     } label: {
