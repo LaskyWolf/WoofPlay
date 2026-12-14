@@ -336,6 +336,8 @@ final class FeedModel {
         rows.move(fromOffsets: source, toOffset: destination)
         guard to != from, let action = PlaylistActions.moveAction(for: to, in: rows.map(\.extras.setVideoId)) else { return nil }
         reorderRows(rows)
+        // The playlist's own order has changed, so the next sort reads it again.
+        places = [:]
         return action
     }
 
@@ -348,7 +350,7 @@ final class FeedModel {
         }
     }
 
-    /// Sorts Liked Videos. YouTube only sends them newest first and a page at a time, so this gets every page first.
+    /// Sorts a playlist's rows. YouTube sends them a page at a time, so this gets every page first.
     /// Returns false, and moves nothing, if a page didn't load.
     // ponytail: when this list is playing, pages its queue doesn't have yet join it in the new order.
     // Give the queue its own copy of the list if that matters.

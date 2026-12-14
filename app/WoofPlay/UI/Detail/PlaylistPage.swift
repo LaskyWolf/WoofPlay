@@ -18,7 +18,7 @@ struct PlaylistPage: View {
     @State private var lastSave: Task<Void, Never>?
     /// Whether a move since the page loaded has kept the playlist's order.
     @State private var hasCheckedOrder = false
-    /// Liked Videos' order. The other playlists keep their own.
+    /// How the rows are shown. The first choice is the playlist's own order, the only one rows can be dragged in.
     @State private var sort = LikedSort.recentlyAdded
     /// Nil once the videos are in that order.
     @State private var sortTask: Task<Void, Never>?
@@ -78,7 +78,7 @@ struct PlaylistPage: View {
         let rows = model.playlistRows
         return List {
             headerRow
-            if isLiked, !rows.isEmpty {
+            if !rows.isEmpty {
                 sortMenu.bareListRow()
             }
             if rows.isEmpty, model.isLoading {
@@ -112,7 +112,7 @@ struct PlaylistPage: View {
         // In landscape the header sits in its own column instead.
         if verticalSizeClass != .compact {
             header
-                .padding(.bottom, isLiked ? Layout.chipSpacing : 0)
+                .padding(.bottom, Layout.chipSpacing)
                 .bareListRow()
         }
     }
@@ -205,7 +205,7 @@ struct PlaylistPage: View {
                     .accessibilityLabel("Sorting")
             }
             Picker("Sort", selection: $sort) {
-                ForEach(LikedSort.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(LikedSort.allCases) { Text(sortName($0)).tag($0) }
             }
             .pickerStyle(.menu)
         }
@@ -213,12 +213,17 @@ struct PlaylistPage: View {
         .padding(.bottom, Layout.chipSpacing)
     }
 
+    /// Liked Videos come newest first. Other playlists come in the order their owner gave them.
+    private func sortName(_ sort: LikedSort) -> String {
+        sort == .recentlyAdded && !isLiked ? "Playlist Order" : sort.rawValue
+    }
+
     private func load() async {
         sortTask?.cancel()
         hasCheckedOrder = false
         await model.load(.browse(YouTubeFeeds.playlistBrowseId(playlistId)))
         // They arrive in YouTube's order again.
-        if isLiked { sortVideos() }
+        if sort != .recentlyAdded { sortVideos() }
     }
 
     /// A new choice takes over from one still loading.
@@ -232,19 +237,22 @@ struct PlaylistPage: View {
             if !didSort {
                 // They're still in this order.
                 sort = .recentlyAdded
-                router.actionMessage = "Some of your liked videos didn’t load, so they can’t be sorted. Check your internet connection, then try again."
+                router.actionMessage = "Some videos in this playlist didn’t load, so they can’t be sorted. Check your internet connection, then try again."
             }
         }
     }
 
     // MARK: Changes
 
+    /// A move is saved next to its neighbours, so rows only move in the playlist's own order.
+    private var isInOwnOrder: Bool { sort == .recentlyAdded && sortTask == nil }
+
     private func canMove(_ extras: VideoExtras) -> Bool {
-        !isLiked && !selection.isActive && extras.setVideoId != nil
+        !isLiked && !selection.isActive && isInOwnOrder && extras.setVideoId != nil
     }
 
     private var moveRow: ((IndexSet, Int) -> Void)? {
-        guard !isLiked, !selection.isActive else { return nil }
+        guard !isLiked, !selection.isActive, isInOwnOrder else { return nil }
         return { source, destination in
             guard let action = model.movePlaylistRow(from: source, to: destination) else { return }
             // The list already gave its own haptic when the row dropped.
