@@ -384,7 +384,8 @@ private struct CommentRow: View {
             Label {
                 if isLike { Text(count) }
             } icon: {
-                voteIcon(isLike ? "hand.thumbsup" : "hand.thumbsdown", isOn: isOn)
+                VoteSticker(art: isLike ? .like : .dislike, isOn: isOn)
+                    .frame(width: VoteSticker.size, height: VoteSticker.size)
             }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(.rect)
@@ -392,10 +393,5 @@ private struct CommentRow: View {
         .accessibilityLabel(isLike ? "Like" : "Dislike")
         .accessibilityValue(isLike ? count : "")
         .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-
-    private func voteIcon(_ symbol: String, isOn: Bool) -> some View {
-        Image(systemName: isOn ? symbol + ".fill" : symbol)
-            .glyphMotion(isOn ? .pop : .deflate, trigger: isOn)
     }
 }
