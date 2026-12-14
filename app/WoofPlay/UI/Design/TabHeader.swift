@@ -88,7 +88,7 @@ struct TabHeader: View {
                     .overlay(alignment: .topTrailing) { badge }
                     .contentShape(.rect)
             }
-            .accessibilityLabel(session.unseenNotifications > 0 ? "Notifications, \(session.unseenNotifications) unread" : "Notifications")
+            .accessibilityLabel(Self.notificationsLabel(unread: session.unseenNotifications))
 
             NavigationLink(value: HeaderRoute.history) {
                 Image(systemName: "clock.arrow.circlepath")
@@ -157,8 +157,8 @@ struct TabHeader: View {
 
     @ViewBuilder
     private var badge: some View {
-        if session.unseenNotifications > 0 {
-            Text(session.unseenNotifications > 9 ? "9+" : "\(session.unseenNotifications)")
+        if let text = Self.badgeText(unread: session.unseenNotifications) {
+            Text(text)
                 .font(.caption2.bold().monospacedDigit())
                 .foregroundStyle(.white)
                 .padding(.horizontal, 4)
@@ -167,7 +167,31 @@ struct TabHeader: View {
                 .offset(x: -2, y: 2)
         }
     }
+
+    /// The bell's count: none at zero, and "9+" past nine so the badge stays small.
+    static func badgeText(unread: Int) -> String? {
+        guard unread > 0 else { return nil }
+        return unread > 9 ? "9+" : "\(unread)"
+    }
+
+    /// VoiceOver reads the exact count, which the badge rounds.
+    static func notificationsLabel(unread: Int) -> String {
+        unread > 0 ? "Notifications, \(unread) unread" : "Notifications"
+    }
 }
+
+#if DEBUG
+extension TabHeader {
+    static func selfCheck() {
+        assert(badgeText(unread: 0) == nil)
+        assert(badgeText(unread: 1) == "1")
+        assert(badgeText(unread: 9) == "9")
+        assert(badgeText(unread: 10) == "9+")
+        assert(notificationsLabel(unread: 0) == "Notifications")
+        assert(notificationsLabel(unread: 12) == "Notifications, 12 unread")
+    }
+}
+#endif
 
 extension View {
     /// For the first screen of a tab, which shows TabHeader instead of a navigation bar.
