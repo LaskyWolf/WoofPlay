@@ -85,8 +85,11 @@ final class AppSettings: ObservableObject {
         UserDefaults.standard.string(forKey: startTabKey).flatMap(AppTab.init(rawValue:)) ?? .home
     }
 
-    var accentColor: Color {
-        AccentPreset.all.first { $0.name == accentName }?.color ?? AccentPreset.all[0].color
+    var accentColor: Color { Self.color(named: accentName) }
+
+    /// A name no preset has, as from an older version, falls back to Default Blue.
+    static func color(named name: String) -> Color {
+        AccentPreset.all.first { $0.name == name }?.color ?? AccentPreset.all[0].color
     }
 
     init() {
@@ -98,3 +101,25 @@ final class AppSettings: ObservableObject {
         leftHandedTabBar = defaults.bool(forKey: Self.leftHandedKey)
     }
 }
+
+#if DEBUG
+extension AppSettings {
+    static func selfCheck() {
+        let presets = AccentPreset.all
+        assert(Set(presets.map(\.name)).count == presets.count, "Two accent presets share a name")
+        assert(presets[0].alternateIconName == nil, "Default Blue uses the main icon")
+        assert(presets.dropFirst().allSatisfy { $0.alternateIconName == $0.name })
+        assert(color(named: "Red") == presets[1].color)
+        assert(color(named: "Ultraviolet") == presets[0].color)
+        assert(ThemeMode.system.colorScheme == nil && ThemeMode.light.colorScheme == .light && ThemeMode.dark.colorScheme == .dark)
+
+        // A preset whose icon isn't in the app fails silently when picked, so every name must be an icon the build lists.
+        let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any]
+        if let alternates = icons?["CFBundleAlternateIcons"] as? [String: Any] {
+            for name in presets.compactMap(\.alternateIconName) {
+                assert(alternates[name] != nil, "No app icon named \(name)")
+            }
+        }
+    }
+}
+#endif

@@ -14,3 +14,14 @@ enum AppTab: String, Hashable {
     /// The tabs the app can open on.
     static let startTabs: [AppTab] = [.home, .library, .subs]
 }
+
+#if DEBUG
+extension AppTab {
+    static func selfCheck() {
+        // Saved as the start tab: a renamed raw value would send everyone back to Explore.
+        assert([AppTab.home, .library, .subs, .search].map(\.rawValue) == ["Home", "Library", "Subs", "Search"])
+        assert(!startTabs.contains(.search), "The app can't open on Search")
+        assert(AppTab(rawValue: "Home") == .home)
+    }
+}
+#endif
