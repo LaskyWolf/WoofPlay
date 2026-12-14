@@ -593,7 +593,8 @@ private struct RailLabel: View {
         VStack(spacing: 2) {
             face
                 .frame(width: 44, height: 44)
-                .glassEffect((glassTint.map { Glass.regular.tint($0) } ?? .regular).interactive(), in: .circle)
+                // A sticker floats over the video without a circle.
+                .glassEffect(vote == nil ? (glassTint.map { Glass.regular.tint($0) } ?? .regular).interactive() : .identity, in: .circle)
             if let text {
                 Text(text)
                     .font(.caption2.weight(.semibold))

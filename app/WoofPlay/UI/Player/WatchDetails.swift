@@ -224,7 +224,7 @@ struct WatchDetailsView: View {
         }
     }
 
-    /// Like and Dislike share one capsule.
+    /// Like and Dislike: their stickers float on the page, without a capsule.
     private func likeButtons(_ like: LikeState) -> some View {
         HStack(spacing: 0) {
             Button {
@@ -234,7 +234,6 @@ struct WatchDetailsView: View {
             }
             .accessibilityLabel("Like")
             .accessibilityAddTraits(like.isLiked ? .isSelected : [])
-            Divider().frame(height: 18)
             Button {
                 setLike(like.statusAfterDislikeTap)
             } label: {
@@ -244,7 +243,6 @@ struct WatchDetailsView: View {
             .accessibilityAddTraits(like.isDisliked ? .isSelected : [])
         }
         .frame(maxWidth: .infinity)
-        .glassEffect(.regular.interactive(), in: .capsule)
     }
 
     @ViewBuilder

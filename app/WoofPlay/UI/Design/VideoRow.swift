@@ -446,11 +446,8 @@ private struct VoteButtons: View {
     var body: some View {
         HStack(spacing: 0) {
             likeButton
-            Divider().frame(height: 14)
             dislikeButton
         }
-        // The player's like capsule, smaller.
-        .glassEffect(.regular.interactive(), in: .capsule)
         .sensoryFeedback(.impact(weight: .light), trigger: status)
         .task(id: videoId) { await loadVotes() }
     }
