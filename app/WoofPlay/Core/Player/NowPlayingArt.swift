@@ -1,4 +1,5 @@
 import MediaPlayer
+import SwiftyTube
 import UIKit
 
 /// The picture iOS shows for what's playing, on the Lock Screen and in the Dynamic Island.
