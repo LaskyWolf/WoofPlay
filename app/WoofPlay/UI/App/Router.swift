@@ -163,6 +163,14 @@ final class Router {
     /// The local playlist server of the Twitch stream playing, which also says when an ad is on.
     private(set) var twitchStream: TwitchStream?
     private var nowPlayingSubscriptions: [Any] = []
+    /// The open Shorts page's player and swipes, which the Lock Screen follows instead of the video.
+    @ObservationIgnored private var shortsNowPlaying: [Any] = []
+    /// The Lock Screen picture of what's playing, kept so each update doesn't load it again.
+    @ObservationIgnored private var nowPlayingArtwork: (address: String, art: MPMediaItemArtwork)?
+    @ObservationIgnored private var artworkLoading: String?
+    @ObservationIgnored private var artworkTask: Task<Void, Never>?
+    /// Enough for the Lock Screen's largest picture.
+    private static let artworkPixels = 600
     private(set) var sponsorSegments: [SponsorSegment] = []
     /// The segment playing now whose setting is to show a button.
     private(set) var offeredSegment: SponsorSegment?
@@ -336,6 +344,13 @@ final class Router {
         hashtagRoute = nil
         let model = ShortsModel(shorts: videos, startId: start.videoId, player: shortsPlayer)
         shortsModel = model
+        let update: (Any) -> Void = { [weak self] _ in self?.updateNowPlaying() }
+        // These fire just before the value changes, so the update waits for the next turn.
+        shortsNowPlaying = [
+            model.$currentId.receive(on: DispatchQueue.main).sink(receiveValue: update),
+            model.player.$duration.receive(on: DispatchQueue.main).sink(receiveValue: update),
+            model.player.$isPaused.receive(on: DispatchQueue.main).sink(receiveValue: update)
+        ]
         zoomSource = start.videoId
         videoStartedMoving(shortsPlayer, isOpening: true)
         stillFrame = nil
@@ -396,6 +411,8 @@ final class Router {
         model.cancel()
         model.player.stop()
         shortsModel = nil
+        shortsNowPlaying = []
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         updateAutomaticWindow()
     }
 
@@ -968,9 +985,9 @@ final class Router {
             self?.activePlayer.togglePause()
             return .success
         }
-        center.changePlaybackPositionCommand.addTarget { [player] event in
-            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            player.seek(to: event.positionTime)
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let self, let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            activePlayer.seek(to: event.positionTime)
             return .success
         }
         nowPlayingSubscriptions = [
@@ -987,15 +1004,52 @@ final class Router {
         ]
     }
 
+    /// What's playing: the Short while Shorts are open, otherwise the video.
+    private var nowPlaying: (video: YouTubeVideo, player: MpvPlayer)? {
+        if let model = shortsModel { return model.currentVideo.map { ($0, model.player) } }
+        return current.map { ($0, player) }
+    }
+
     private func updateNowPlaying() {
-        guard let current else { return }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: current.title,
-            MPMediaItemPropertyArtist: current.channelTitle ?? "",
+        guard let playing = nowPlaying else { return }
+        let video = playing.video, player = playing.player
+        let isStream = video.isLive || (shortsModel == nil && isLive)
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: video.title,
+            MPMediaItemPropertyArtist: video.channelTitle ?? "",
             MPMediaItemPropertyPlaybackDuration: player.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: player.time,
-            MPNowPlayingInfoPropertyPlaybackRate: player.isPaused ? 0.0 : player.speed
+            MPNowPlayingInfoPropertyPlaybackRate: player.isPaused ? 0.0 : player.speed,
+            MPNowPlayingInfoPropertyIsLiveStream: isStream,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue
         ]
+        // A video opened from a link has no avatar until its page loads.
+        let avatar = shortsModel == nil ? details?.channelAvatar : nil
+        let address = NowPlayingArt.address(for: video, isLive: isStream, channelAvatar: avatar)
+        if let artwork = nowPlayingArtwork, artwork.address == address {
+            info[MPMediaItemPropertyArtwork] = artwork.art
+        } else {
+            loadArtwork(address, fallback: video.cover, isShort: video.isShort)
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// Loads once per picture, then updates the Lock Screen again with it.
+    /// Not every Short has an upright cover, so a missing one falls back to the usual thumbnail.
+    private func loadArtwork(_ address: String, fallback: String, isShort: Bool) {
+        guard artworkLoading != address else { return }
+        artworkLoading = address
+        artworkTask?.cancel()
+        artworkTask = Task {
+            var image = try? await ImageStore.load(address, maxPixels: Self.artworkPixels)
+            if image == nil, fallback != address {
+                image = try? await ImageStore.load(fallback, maxPixels: Self.artworkPixels)
+            }
+            guard !Task.isCancelled, let image else { return }
+            let shown = isShort ? NowPlayingArt.squared(image) : image
+            nowPlayingArtwork = (address, NowPlayingArt.artwork(shown))
+            updateNowPlaying()
+        }
     }
 }
 
