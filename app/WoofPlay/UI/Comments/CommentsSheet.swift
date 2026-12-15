@@ -128,7 +128,7 @@ struct CommentsSheet: View {
                         .contentShape(.rect)
                 }
                 .padding(.leading, Layout.screenPadding)
-                .background(.regularMaterial, in: .capsule)
+                .glassEffect(.regular, in: .capsule)
             }
             HStack(alignment: .bottom, spacing: Layout.chipSpacing) {
                 TextField("Add a comment", text: $draft, axis: .vertical)

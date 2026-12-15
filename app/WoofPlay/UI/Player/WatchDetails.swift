@@ -529,9 +529,9 @@ private struct QueueCard: View {
 extension View {
     /// The cards on the video page, over the blurred thumbnail.
     func materialCard() -> some View {
+        // System glass, so it follows Clear or Tinted in Settings and turns solid with Reduce Transparency.
         padding(Layout.rowSpacing)
-            .background(.regularMaterial, in: .rect(cornerRadius: Layout.sheetRadius, style: .continuous))
-            .clipShape(.rect(cornerRadius: Layout.sheetRadius, style: .continuous))
+            .glassEffect(.regular, in: .rect(cornerRadius: Layout.sheetRadius, style: .continuous))
     }
 }
 

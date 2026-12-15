@@ -148,7 +148,7 @@ struct SignalCatchCard: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: 250)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
+        .glassEffect(.regular, in: .rect)
     }
 
     /// Bigger than the card by `confettiRoom` above and to the right. It uses `time`, so it redraws every frame.
