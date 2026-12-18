@@ -19,8 +19,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "2.1"
-    CURRENT_PROJECT_VERSION: "65"
+    MARKETING_VERSION: "2.1.1"
+    CURRENT_PROJECT_VERSION: "66"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
   WoofPlay:
@@ -43,7 +43,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.laskywolf.woofplay
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Amber Brown Cyan Green Indigo Lime Orange Pink Purple Red Teal"
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Sky Cyan Turquoise Cobalt Navy Indigo Lavender Violet Purple Magenta Sakura Pink Rose Red Crimson Coral Orange Peach Amber Gold Lime Green Emerald Mint Teal Brown Slate Seafoam Lagoon Aqua Ice Ocean Denim Periwinkle Iris Midnight Orchid Plum Bubblegum Blush Cherry Ruby Tangerine Apricot Rust Lemon Honey Mustard Forest Sage Caramel Mocha Sand Chestnut Graphite Silver Steel Charcoal"
     info:
       path: WoofPlay/Info.plist
       properties:

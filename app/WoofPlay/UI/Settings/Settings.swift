@@ -208,8 +208,6 @@ private struct PrivacySettingsView: View {
 private struct AppearanceSettingsView: View {
     @EnvironmentObject private var settings: AppSettings
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: 6)
-
     var body: some View {
         List {
             Section {
@@ -230,28 +228,9 @@ private struct AppearanceSettingsView: View {
             }
 
             Section {
-                LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(AccentPreset.all) { preset in
-                        Button {
-                            settings.accentName = preset.name
-                            applyAppIcon(of: preset)
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(preset.color)
-                                    .frame(width: 34, height: 34)
-                                if settings.accentName == preset.name {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(.white)
-                                }
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(ZoomPressStyle())
-                        .accessibilityLabel(preset.name)
-                    }
+                AccentFamilyPicker(selection: settings.accentName) { preset in
+                    settings.accentName = preset.name
+                    applyAppIcon(of: preset)
                 }
                 .padding(.vertical, 4)
             } header: {
