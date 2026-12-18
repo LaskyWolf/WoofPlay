@@ -11,16 +11,16 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: maxim-lobanov/setup-xcode@v1.7.0
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90  # v1.7.0
         with:
           xcode-version: latest-stable
 
       # The torrent engine is compiled from pinned libtorrent source, and rebuilt only when its files change.
       - name: Restore the torrent engine
         id: torrent
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: app/Torrent/TorrentNative.xcframework
           key: torrent-${{ hashFiles('app/Torrent/build.sh', 'app/Torrent/CMakeLists.txt', 'app/Torrent/bridge.cpp', 'app/Torrent/include/**') }}
