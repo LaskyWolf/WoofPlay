@@ -1,5 +1,6 @@
 import CoreMedia
 import Foundation
+import Network
 import SwiftyTube
 import VideoToolbox
 
@@ -171,6 +172,8 @@ enum StreamLoader {
         assert(isBotCheck(status: "ERROR", reason: "The page needs to be reloaded."))
         assert(!isBotCheck(status: "UNPLAYABLE", reason: "This video is private"))
         assert(!isBotCheck(status: nil, reason: nil))
+        assert(refusal(in: [.opens, .refused(status: 403)]) == "YouTube refused the stream (HTTP 403)")
+        assert(refusal(in: [.opens, .unreachable]) == nil)
     }
 
     /// The clients tried first for streams can return no storyboard, so this asks the iOS client.
@@ -233,6 +236,14 @@ enum StreamLoader {
 
     private static let cache = StreamCache()
 
+    /// YouTube ties each address to the internet connection that asked for it, so a change of network ends them all.
+    private static let network: NWPathMonitor = {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { _ in Task { await forgetAll() } }
+        monitor.start(queue: DispatchQueue(label: "stream.network"))
+        return monitor
+    }()
+
     /// The TV client's addresses come encrypted, and stop loading without its token.
     private static func address(of format: Format, token: PoTokenResult?, providers: StreamResolveProviders) async throws -> String {
         let url = try await StreamFallback.resolveFormatURL(format, providers: providers)
@@ -246,7 +257,8 @@ enum StreamLoader {
     /// The same address again when it's fresh, and the same request when one is already on its way.
     /// After a bot check it renews the sign-in once and tries again.
     static func load(videoId: String, maxHeight: Int) async throws -> LoadedStream {
-        try await cache.stream(videoId: videoId, maxHeight: maxHeight) {
+        _ = network
+        return try await cache.stream(videoId: videoId, maxHeight: maxHeight) {
             do {
                 return try await resolve(videoId: videoId, maxHeight: maxHeight)
             } catch let failure as StreamFailure where failure.needsRenewal {
@@ -316,7 +328,9 @@ enum StreamLoader {
             }
             switch result {
             case .played(let stream):
-                return stream
+                guard let reason = await refusal(of: stream) else { return stream }
+                attempts.append("\(client.clientName): \(reason)")
+                isLive = isLive || stream.isLive
             case .upcoming(let start):
                 throw UpcomingStream(start: start)
             case .failed(let reason, let wasLive, let wasBotCheck):
@@ -325,6 +339,22 @@ enum StreamLoader {
                 needsRenewal = needsRenewal || wasBotCheck
             }
         }
+        return nil
+    }
+
+    /// Why YouTube won't serve a stream it just gave the address of, or nil when it does. mpv can't say:
+    /// one refused file, picture or sound, and it only reports "no audio or video data played".
+    private static func refusal(of stream: LoadedStream) async -> String? {
+        async let video = StreamResolver.checkStream(url: stream.videoURL ?? stream.url)
+        // A stream without separate sound has nothing more to check.
+        guard let audioURL = stream.audioURL else { return refusal(in: [await video]) }
+        async let audio = StreamResolver.checkStream(url: audioURL)
+        return refusal(in: [await video, await audio])
+    }
+
+    /// No answer isn't a refusal: the network may just be slow, and mpv waits longer than the check.
+    private static func refusal(in checks: [StreamCheck]) -> String? {
+        for case .refused(let status) in checks { return "YouTube refused the stream (HTTP \(status))" }
         return nil
     }
 
