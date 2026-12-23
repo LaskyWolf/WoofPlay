@@ -11,6 +11,15 @@ enum AppTab: String, Hashable {
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .home: "safari"
+        case .library: "play.square.stack"
+        case .subs: "rectangle.stack.badge.play"
+        case .search: "magnifyingglass"
+        }
+    }
+
     /// The tabs the app can open on.
     static let startTabs: [AppTab] = [.home, .library, .subs]
 }

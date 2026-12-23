@@ -194,8 +194,6 @@ struct RootTabs: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Links the floating card and the video page for the zoom, as Woof Music does for its player.
     @Namespace private var playerZoom
-    /// Each tab's icon plays its animation once per tap, also on the tab already open.
-    @State private var tabTaps: [AppTab: Int] = [:]
 
     var body: some View {
         players
@@ -220,9 +218,9 @@ struct RootTabs: View {
 
     /// Split from `body` so each part type-checks on its own: the whole chain at once is too slow for the compiler.
     private var tabs: some View {
-        // The setter runs on every tap, even on the open tab, so it counts the taps too.
+        // The setter runs on every tap, even on the open tab, so every tap bounces the icon.
         TabView(selection: Binding(get: { router.selectedTab }, set: { tab in
-            tabTaps[tab, default: 0] += 1
+            TabIconMotion.bounce(tab)
             router.selectedTab = tab
         })) {
             // Right-to-left puts the first tab on the right, so the left-handed bar lists them
@@ -239,8 +237,7 @@ struct RootTabs: View {
             Tab(value: AppTab.search, role: .search) {
                 SearchScreen().environment(\.layoutDirection, .leftToRight)
             } label: {
-                // Swings as if looking around.
-                tabLabel(.search, "magnifyingglass").symbolEffect(.wiggle.counterClockwise, value: tabTaps[.search])
+                tabLabel(.search)
             }
         }
         .environment(\.layoutDirection, settings.leftHandedTabBar ? .rightToLeft : .leftToRight)
@@ -259,8 +256,7 @@ struct RootTabs: View {
         Tab(value: AppTab.home) {
             HomeView().environment(\.layoutDirection, .leftToRight)
         } label: {
-            // The needle spins a turn and settles.
-            tabLabel(.home, "safari").symbolEffect(.rotate.byLayer, value: tabTaps[.home])
+            tabLabel(.home)
         }
     }
 
@@ -268,8 +264,7 @@ struct RootTabs: View {
         Tab(value: AppTab.library) {
             LibraryView().environment(\.layoutDirection, .leftToRight)
         } label: {
-            // The layers lift one after the other.
-            tabLabel(.library, "play.square.stack").symbolEffect(.bounce.up.byLayer, value: tabTaps[.library])
+            tabLabel(.library)
         }
     }
 
@@ -277,13 +272,12 @@ struct RootTabs: View {
         Tab(value: AppTab.subs) {
             SubsView().environment(\.layoutDirection, .leftToRight)
         } label: {
-            // The stack dips and the badge pops.
-            tabLabel(.subs, "rectangle.stack.badge.play").symbolEffect(.bounce.byLayer, value: tabTaps[.subs])
+            tabLabel(.subs)
         }
     }
 
-    private func tabLabel(_ tab: AppTab, _ symbol: String) -> Label<Text, Image> {
-        Label(tab.title, systemImage: symbol)
+    private func tabLabel(_ tab: AppTab) -> Label<Text, Image> {
+        Label(tab.title, systemImage: tab.symbol)
     }
 
     private var players: some View {

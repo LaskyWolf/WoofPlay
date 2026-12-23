@@ -37,6 +37,7 @@ enum SelfChecks {
         Recap.selfCheck()
         AppSettings.selfCheck()
         AppTab.selfCheck()
+        TabIconMotion.selfCheck()
         TabHeader.selfCheck()
         LikedSort.selfCheck()
         DownloadStore.selfCheck()
