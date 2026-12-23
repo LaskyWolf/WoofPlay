@@ -17,6 +17,9 @@
 
 </div>
 
+> [!WARNING]
+> **Beta.** WoofPlay is a personal project, provided as is, without any warranty. Expect bugs and missing features. Playback can stop working when YouTube or Twitch change something, until an update fixes it.
+
 ## Highlights
 
 | | |
