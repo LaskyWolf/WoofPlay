@@ -224,7 +224,10 @@ struct PlaylistOption: Identifiable {
     let title: String
     var thumbnail: String?
     var count: String?
+    /// Whether it has every one of the videos.
     var containsVideo: Bool
+    /// Whether some of the videos could already be in it, so adding has to check each one first.
+    var mayHaveSome = false
 }
 
 enum PlaylistActions {
@@ -368,17 +371,35 @@ enum PlaylistActions {
             guard let option = row["playlistAddToOptionRenderer"] as? [String: Any],
                   let id = option["playlistId"] as? String,
                   let title = JSON.text(option["title"]) else { return nil }
-            return PlaylistOption(id: id, title: title, containsVideo: option["containsSelectedVideos"] as? String == "ALL")
+            let contains = option["containsSelectedVideos"] as? String
+            return PlaylistOption(id: id, title: title, containsVideo: contains == "ALL", mayHaveSome: contains != "ALL" && contains != "NONE")
         }
+    }
+
+    /// The videos a playlist doesn't have yet. Throws when YouTube doesn't say, because a guess could add one twice.
+    // ponytail: one request per video, only for a playlist that may have some of them.
+    static func missing(_ videoIds: [String], from playlistId: String) async throws -> [String] {
+        var missing: [String] = []
+        for id in videoIds {
+            guard let option = await options(for: [id]).first(where: { $0.id == playlistId }) else {
+                throw YouTubeAPIError(errorDescription: "YouTube didn't say what's already in this playlist. Check your internet connection, then try again.")
+            }
+            if !option.containsVideo { missing.append(id) }
+        }
+        return missing
     }
 }
 
-/// Woof Music's Add to Playlist sheet. Tapping a playlist again takes the videos out.
+/// Woof Music's Add to Playlist sheet. A playlist that already has the videos is ticked and greyed out,
+/// and tapping it takes them out.
 struct PlaylistPickerSheet: View {
     let videos: [YouTubeVideo]
-    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @State private var playlists: [PlaylistOption] = []
+    /// Playlists with a change on its way.
+    @State private var changing: Set<String> = []
+    /// Shown here because the app's own error alert can't open over a sheet.
+    @State private var problem: String?
     @State private var isLoading = true
     @State private var isCreating = false
     @State private var newTitle = ""
@@ -392,25 +413,8 @@ struct PlaylistPickerSheet: View {
                 } else if playlists.isEmpty {
                     ContentUnavailableView("No Playlists", systemImage: "list.bullet.rectangle", description: Text("Create one to start collecting videos."))
                 } else {
-                    List(playlists) { playlist in
-                        Button {
-                            toggle(playlist)
-                        } label: {
-                            HStack(spacing: Layout.rowSpacing) {
-                                MediaListRow(url: playlist.thumbnail, title: playlist.title, subtitle: playlist.count)
-                                if playlist.containsVideo {
-                                    Image(systemName: "checkmark")
-                                        .fontWeight(.semibold)
-                                        .foregroundStyle(.green)
-                                }
-                            }
-                        }
-                        .accessibilityAddTraits(playlist.containsVideo ? .isSelected : [])
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: Layout.screenPadding, bottom: 0, trailing: Layout.screenPadding))
-                    }
-                    .listStyle(.plain)
+                    List(playlists) { row($0) }
+                        .listStyle(.plain)
                 }
             }
             .navigationTitle("Add to Playlist")
@@ -433,10 +437,40 @@ struct PlaylistPickerSheet: View {
             } message: {
                 Text(videos.count == 1 ? "Adds “\(videos[0].title)” once created." : "Adds \(videos.count) videos once created.")
             }
+            .alert("Couldn't Change the Playlist", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(problem ?? "")
+            }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .task { await load() }
+    }
+
+    private func row(_ playlist: PlaylistOption) -> some View {
+        Button {
+            toggle(playlist)
+        } label: {
+            HStack(spacing: Layout.rowSpacing) {
+                MediaListRow(url: playlist.thumbnail, title: playlist.title, subtitle: playlist.count)
+                    .saturation(playlist.containsVideo ? 0 : 1)
+                    .opacity(playlist.containsVideo ? 0.4 : 1)
+                if changing.contains(playlist.id) {
+                    ProgressView()
+                } else if playlist.containsVideo {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.green)
+                }
+            }
+        }
+        .disabled(changing.contains(playlist.id))
+        .accessibilityAddTraits(playlist.containsVideo ? .isSelected : [])
+        .accessibilityHint(playlist.containsVideo ? "Removes from this playlist" : "Adds to this playlist")
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: Layout.screenPadding, bottom: 0, trailing: Layout.screenPadding))
     }
 
     /// YouTube says which playlists have the video, and the Library page has their covers.
@@ -445,7 +479,7 @@ struct PlaylistPickerSheet: View {
         let json = try? await InnerTubeClient.woofplay.browse(browseId: "FEplaylist_aggregation")
         let library = json.map { YouTubeFeedParser.playlists(in: $0) } ?? []
         if options.isEmpty {
-            playlists = library.map { PlaylistOption(id: $0.playlistId, title: $0.title, thumbnail: $0.thumbnailURL, count: $0.videoCountText, containsVideo: false) }
+            playlists = library.map { PlaylistOption(id: $0.playlistId, title: $0.title, thumbnail: $0.thumbnailURL, count: $0.videoCountText, containsVideo: false, mayHaveSome: true) }
         } else {
             playlists = options.map { option in
                 var option = option
@@ -467,7 +501,7 @@ struct PlaylistPickerSheet: View {
 
     private func createAndAdd() {
         let title = newTitle
-        router.run {
+        run {
             let json = try await InnerTubeClient.woofplay.createPlaylist(title: title)
             guard let id = JSON.string("playlistId", in: json) else { return }
             for video in videos { try await PlaylistActions.add(video.videoId, to: id) }
@@ -476,16 +510,32 @@ struct PlaylistPickerSheet: View {
     }
 
     private func toggle(_ playlist: PlaylistOption) {
-        guard let index = playlists.firstIndex(where: { $0.id == playlist.id }) else { return }
-        let target = !playlist.containsVideo
-        playlists[index].containsVideo = target
-        router.run {
-            for video in videos {
-                if target {
-                    try await PlaylistActions.add(video.videoId, to: playlist.id)
-                } else {
-                    try await PlaylistActions.remove(video.videoId, from: playlist.id)
+        guard changing.insert(playlist.id).inserted else { return }
+        run {
+            defer { changing.remove(playlist.id) }
+            let ids = videos.map(\.videoId)
+            if playlist.containsVideo {
+                try await PlaylistActions.edit(playlist.id, ids.map { ["action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", "removedVideoId": $0] })
+            } else {
+                let missing = try await playlist.mayHaveSome ? PlaylistActions.missing(ids, from: playlist.id) : ids
+                if !missing.isEmpty {
+                    try await PlaylistActions.edit(playlist.id, missing.map { ["action": "ACTION_ADD_VIDEO", "addedVideoId": $0] })
                 }
+            }
+            // The tick waits for YouTube, so it never shows a change that didn't happen.
+            guard let index = playlists.firstIndex(where: { $0.id == playlist.id }) else { return }
+            playlists[index].containsVideo = !playlist.containsVideo
+            playlists[index].mayHaveSome = false
+        }
+    }
+
+    private func run(_ action: @escaping @MainActor () async throws -> Void) {
+        Task { @MainActor in
+            do {
+                try await action()
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch {
+                problem = error.localizedDescription
             }
         }
     }
