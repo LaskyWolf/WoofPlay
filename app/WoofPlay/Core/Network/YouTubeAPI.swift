@@ -339,7 +339,9 @@ struct WatchDetails {
     var isInWatchLater = false
     var chapters: [Chapter] = []
 
-    init(json: [String: Any], videoId: String) {
+    init(json page: [String: Any], videoId: String) {
+        // Up Next would otherwise list the promoted videos YouTube puts among the suggestions.
+        let json = YouTubeAdFilter.removingAds(from: page)
         let secondary = JSON.first("videoSecondaryInfoRenderer", in: json)
         let primary = JSON.first("videoPrimaryInfoRenderer", in: json)
         let owner = JSON.first("videoOwnerRenderer", in: secondary)

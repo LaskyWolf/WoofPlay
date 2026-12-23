@@ -11,7 +11,12 @@ enum FeedSource: Hashable {
     /// A /hashtag page. YouTube says which browse page it is.
     case hashtag(String)
 
+    /// Feeds, search, playlists and channels, without YouTube's ads.
     func fetch() async throws -> [String: Any] {
+        YouTubeAdFilter.removingAds(from: try await page())
+    }
+
+    private func page() async throws -> [String: Any] {
         let tube = InnerTubeClient.woofplay
         switch self {
         case .browse(let id, let params):

@@ -173,7 +173,7 @@ final class ShortsModel: ObservableObject {
         for _ in 0...Self.pagesToSkip {
             guard let json = try? await YouTubeAPI.post("reel/reel_watch_sequence", body: ["sequenceParams": nextToken ?? Self.firstSequence]) else { return }
             nextToken = JSON.string("token", in: json["continuationEndpoint"])
-            let entries = json["entries"] as? [[String: Any]] ?? []
+            let entries = (json["entries"] as? [[String: Any]] ?? []).filter { !YouTubeAdFilter.isAd(shortsEntry: $0) }
             var known = Set(shorts.map(\.videoId))
             let added = entries
                 .compactMap { JSON.string("videoId", in: $0["command"]) }

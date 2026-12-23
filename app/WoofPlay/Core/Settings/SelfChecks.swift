@@ -24,6 +24,7 @@ enum SelfChecks {
         YouTubeLink.selfCheck()
         StreamLoader.selfCheck()
         NowPlayingArt.selfCheck()
+        YouTubeAdFilter.selfCheck()
         AppUpdate.selfCheck()
         Twitch.selfCheck()
         TwitchAdFilter.selfCheck()
