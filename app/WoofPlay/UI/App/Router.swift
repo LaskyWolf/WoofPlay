@@ -766,7 +766,7 @@ final class Router {
         do {
             let started = Date()
             let stream = try await StreamLoader.load(videoId: videoId, maxHeight: maxHeight)
-            player.note("Stream found in \(Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(1)))) s")
+            player.note("Stream found in \(Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(1)))) s: \(stream.origin)")
             guard !Task.isCancelled else { return }
             upcomingStart = nil
             await playStream(stream, videoId: videoId, start: start, isNewPlayback: isNewPlayback)

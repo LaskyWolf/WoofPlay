@@ -23,6 +23,13 @@ struct LoadedStream: @unchecked Sendable {
     var sabr: SABRMedia?
     /// The preview frames for scrubbing, when the stream's own answer had them.
     var storyboard: Storyboard?
+
+    /// Which client gave the stream, and the kind of internet address YouTube tied it to, never the address itself.
+    /// A link asked for over IPv6 and played over IPv4 is refused, and only this tells that case apart.
+    var origin: String {
+        let ip = URLComponents(string: videoURL ?? url)?.queryItems?.first { $0.name == "ip" }?.value
+        return summary + (ip.map { $0.contains(":") ? " · IPv6" : " · IPv4" } ?? "")
+    }
 }
 
 struct AudioTrack: Identifiable, Hashable {
@@ -77,7 +84,7 @@ struct Storyboard {
 /// Thrown with one line per client tried, shown on screen because the app runs on the phone.
 struct StreamFailure: LocalizedError {
     let attempts: [String]
-    /// YouTube asked to prove this isn't a bot, or to reload: a renewed sign-in can pass.
+    /// YouTube asked to prove this isn't a bot or to reload, or refused its own links: a renewed sign-in can pass.
     let needsRenewal: Bool
     var errorDescription: String? { attempts.joined(separator: "\n") }
 
@@ -174,6 +181,9 @@ enum StreamLoader {
         assert(!isBotCheck(status: nil, reason: nil))
         assert(refusal(in: [.opens, .refused(status: 403)]) == "YouTube refused the stream (HTTP 403)")
         assert(refusal(in: [.opens, .unreachable]) == nil)
+        assert(LoadedStream(url: "https://a.b/v?ip=2001%3Adb8%3A%3A1", summary: "X", captions: []).origin == "X · IPv6")
+        assert(LoadedStream(url: "https://a.b/v?ip=192.0.2.1", summary: "X", captions: []).origin == "X · IPv4")
+        assert(LoadedStream(url: "https://a.b/v", summary: "X", captions: []).origin == "X")
     }
 
     /// The clients tried first for streams can return no storyboard, so this asks the iOS client.
@@ -255,7 +265,7 @@ enum StreamLoader {
     @MainActor static var renewSession: @MainActor () async -> Bool = { false }
 
     /// The same address again when it's fresh, and the same request when one is already on its way.
-    /// After a bot check it renews the sign-in once and tries again.
+    /// After a bot check or refused links it renews the sign-in once and tries again.
     static func load(videoId: String, maxHeight: Int) async throws -> LoadedStream {
         _ = network
         return try await cache.stream(videoId: videoId, maxHeight: maxHeight) {
@@ -330,7 +340,9 @@ enum StreamLoader {
             case .played(let stream):
                 guard let reason = await refusal(of: stream) else { return stream }
                 attempts.append("\(client.clientName): \(reason)")
+                FileLog.shared.append("stream", "WARNING", "\(stream.origin): \(reason)")
                 isLive = isLive || stream.isLive
+                needsRenewal = true
             case .upcoming(let start):
                 throw UpcomingStream(start: start)
             case .failed(let reason, let wasLive, let wasBotCheck):
