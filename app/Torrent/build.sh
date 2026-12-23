@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# libtorrent v2.0.15, pinned by commit so a moved tag can't change what gets built.
-LIBTORRENT_COMMIT=1eb18faeae156d8dbbab42935c082f8b81f50989
+# libtorrent v2.0.16, pinned by commit so a moved tag can't change what gets built.
+LIBTORRENT_COMMIT=0a49da5d07a961b8f3e423a3a2ca83517ad8b37d
 DEPLOYMENT_TARGET=26.0
 
 work=build

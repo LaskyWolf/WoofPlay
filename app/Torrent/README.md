@@ -17,7 +17,7 @@ Needs Boost headers, CMake and Ninja. Paths are examples.
 
 ```bash
 git clone https://github.com/arvidn/libtorrent.git /tmp/lt
-git -C /tmp/lt checkout 1eb18faeae156d8dbbab42935c082f8b81f50989
+git -C /tmp/lt checkout 0a49da5d07a961b8f3e423a3a2ca83517ad8b37d
 git -C /tmp/lt submodule update --init deps/try_signal
 cmake -S app/Torrent -B /tmp/lt-build -G Ninja -DLIBTORRENT_SOURCE_DIR=/tmp/lt -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON -DCMAKE_DISABLE_FIND_PACKAGE_GnuTLS=ON -Ddeprecated-functions=OFF
 cmake --build /tmp/lt-build
