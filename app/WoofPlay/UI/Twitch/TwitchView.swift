@@ -317,7 +317,7 @@ struct TwitchStreamRow: View {
     }
 }
 
-/// "Ad · N s" over the picture while Twitch plays an ad. The ad itself is taken out, so the picture waits.
+/// "Ad · N s" over the picture while Twitch plays an ad that no second copy of the stream covers, so the picture waits.
 struct TwitchAdBadge: View {
     @ObservedObject var stream: TwitchStream
 

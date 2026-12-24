@@ -887,7 +887,7 @@ final class Router {
         }
     }
 
-    /// Twitch's playlist goes through a local server that takes the ads out. A pre-roll is waited out before mpv starts.
+    /// Twitch's playlist goes through a local server that takes the ads out and plays a second copy of the stream meanwhile.
     private func startTwitch(_ login: String) {
         isLive = true
         streamSummary = "Twitch · ads removed"
@@ -895,7 +895,7 @@ final class Router {
             do {
                 let url = try await Twitch.playlistURL(channel: login, maxHeight: maxHeight)
                 guard !Task.isCancelled else { return }
-                let stream = try TwitchStream(upstream: url)
+                let stream = try TwitchStream(channel: login, maxHeight: maxHeight, upstream: url)
                 twitchStream = stream
                 let address = try await stream.start()
                 guard !Task.isCancelled else { return }

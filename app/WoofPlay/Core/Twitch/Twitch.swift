@@ -304,7 +304,7 @@ enum Twitch {
         return answer
     }
 
-    static func playlistURL(channel: String, maxHeight: Int) async throws -> URL {
+    static func playlistURL(channel: String, maxHeight: Int, playerType: String = Twitch.playerType) async throws -> URL {
         let login = channel.lowercased()
         let data = try await gql("""
         query($login: String!, $playerType: String!) {
